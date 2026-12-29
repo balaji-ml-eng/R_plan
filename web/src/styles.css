@@ -151,14 +151,18 @@ footer .end { margin-left: auto; }
 /* Keeps the words readable where the land passes behind them. */
 .home::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(232,236,240,.96) 0, rgba(232,236,240,.85) 30%, rgba(232,236,240,0) 52%); pointer-events: none; }
 .home header, .home section, .home ol { position: absolute; left: clamp(20px, 6vw, 110px); z-index: 1; }
+.home ol { right: clamp(20px, 6vw, 110px); }
 .home header { top: 28px; font-size: 18px; }
 .home section { top: 50%; transform: translateY(-55%); max-width: 430px; }
 .home h1 { font-size: clamp(32px, 3.6vw, 52px); line-height: 1.1; font-weight: 500; letter-spacing: -.01em; }
 .home p { margin: 18px 0 26px; font-size: 15px; line-height: 1.6; color: var(--soft); }
 .home .button { height: 42px; padding: 0 22px; font-size: 14px; }
-.home ol { bottom: 28px; display: flex; flex-wrap: wrap; gap: 8px 36px; padding: 0; list-style: none; counter-reset: step; color: var(--soft); }
-.home li { counter-increment: step; display: flex; gap: 10px; align-items: center; }
-.home li::before { content: counter(step); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--line); color: var(--accent); font-size: 11px; }
+.home ol { bottom: 24px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; padding: 0; list-style: none; }
+.home li { position: relative; display: flex; flex-direction: column; padding-top: 12px; border-top: 2px solid var(--line); color: var(--soft); }
+.home li i { position: absolute; left: 0; top: -2px; height: 2px; background: var(--accent); transition: width .25s linear; }
+.home li b { font-weight: 500; font-size: 13px; }
+.home li span { font-size: 11px; }
+.home li.now b { color: var(--text); font-weight: 600; }
 .row { display: flex; gap: 8px; }
 
 @media (max-width: 800px) {
