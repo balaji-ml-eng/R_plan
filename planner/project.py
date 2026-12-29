@@ -12,7 +12,7 @@ from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
 from shapely.geometry.polygon import orient
 
-from . import files, grading, layout
+from . import files, grading, layout, services
 
 DEFAULTS = {"plot_size": "30x40", "road_width": 9.0, "park_pct": 10.0, "amenity_pct": 5.0,
             "edge_gap": 1.0, "slope_pct": 0.5, "max_depth": 2.0, "bulking": 1.15, "road_edge": None}
@@ -178,6 +178,14 @@ def plan(site: Site, settings: dict) -> dict:
     if key not in site.cache:
         site.cache[key] = layout.design_layouts(site.polygon, edge, s)
     options = [_apply_edits(site, {**o, "settings": s}, edits) for o in site.cache[key]]
+    height = None
+    if site.ground is not None:
+        def height(x, y, design=design, grid=site.grid):
+            i, j = int(np.abs(grid.xs - x).argmin()), int(np.abs(grid.ys - y).argmin())
+            return float(design[j, i]) if np.isfinite(design[j, i]) else 1e9
+    for o in options:
+        o["gap"] = s["edge_gap"]
+        o["services"] = services.design(site.polygon, edge, o, height)
     message = None
     if not options:
         message = ("No layout passes every check. Try a smaller plot size, a narrower road, "
@@ -205,6 +213,21 @@ def _option_json(o: dict) -> dict:
         "plots": [plot(n, p) for n, p in o["numbered"]],
         "edited": [{**plot(n, p), "to": to} for n, p, to in o["edited"]],
         "roads": _rings(o["roads"]), "park": _rings(o["park"]), "amenity": _rings(o["amenity"]),
+        "services": _services_json(o["services"]),
+    }
+
+
+def _services_json(s: dict) -> dict:
+    point = lambda p: [round(p.x, 2), round(p.y, 2)]
+    lines = lambda items: [[[round(x, 2), round(y, 2)] for x, y in line.coords] for line in items]
+    return {
+        "footpaths": _rings(s["footpaths"]), "drains": lines(s["drains"]), "water": lines(s["water"]),
+        "sewer": lines(s["sewer"]), "wall": lines(s["wall"]),
+        "poles": [[*point(p), round(a, 3)] for p, a in s["poles"]],
+        "manholes": [point(p) for p in s["manholes"]], "pits": [point(p) for p in s["pits"]],
+        "gates": s["gates"], "schedule": s["schedule"], "missing": s["missing"],
+        "utilities": [{**{k: u[k] for k in ("kind", "name", "w", "d", "x", "y", "angle")},
+                       "rings": _rings(u["shape"])[0]} for u in s["utilities"]],
     }
 
 
@@ -232,7 +255,9 @@ def export_dxf(site: Site, option: dict, path: Path) -> None:
     doc = ezdxf.new("R2010", setup=True)
     doc.units = 6
     msp = doc.modelspace()
-    for name, colour in (("BOUNDARY", 7), ("ROADS", 8), ("PLOTS", 2), ("PARK", 3), ("AMENITY", 5), ("LABELS", 7)):
+    for name, colour in (("BOUNDARY", 7), ("ROADS", 8), ("PLOTS", 2), ("PARK", 3), ("AMENITY", 5), ("LABELS", 7),
+                         ("FOOTPATH", 30), ("DRAIN", 4), ("WATER", 150), ("SEWER", 34), ("COMPOUND_WALL", 1),
+                         ("STREET_LIGHT", 40), ("MANHOLE", 9), ("RWH_PIT", 140), ("UTILITIES", 6)):
         doc.layers.add(name, color=colour)
     ox, oy = site.origin
 
@@ -250,4 +275,17 @@ def export_dxf(site: Site, option: dict, path: Path) -> None:
         draw(p, "PLOTS")
         msp.add_text(str(no), height=1.8, dxfattribs={"layer": "LABELS"}).set_placement(
             (p.centroid.x + ox, p.centroid.y + oy), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+    s = option["services"]
+    draw(s["footpaths"], "FOOTPATH")
+    for layer, items in (("DRAIN", s["drains"]), ("WATER", s["water"]), ("SEWER", s["sewer"]), ("COMPOUND_WALL", s["wall"])):
+        for line in items:
+            msp.add_lwpolyline([(x + ox, y + oy) for x, y in line.coords], dxfattribs={"layer": layer})
+    for layer, points, radius in (("STREET_LIGHT", [p for p, _ in s["poles"]], 0.25),
+                                  ("MANHOLE", s["manholes"], 0.45), ("RWH_PIT", s["pits"], 0.6)):
+        for p in points:
+            msp.add_circle((p.x + ox, p.y + oy), radius, dxfattribs={"layer": layer})
+    for u in s["utilities"]:
+        draw(u["shape"], "UTILITIES")
+        msp.add_text(u["name"], height=0.7, dxfattribs={"layer": "LABELS"}).set_placement(
+            (u["x"] + ox, u["y"] + oy), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
     doc.saveas(path)

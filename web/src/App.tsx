@@ -17,11 +17,12 @@ interface Edit { option: string; no: number; to: "park" | "amenity" | "empty" }
 interface Design { settings: Settings; edits: Edit[] }
 type Rates = Partial<Record<keyof typeof RATES, string>>;
 type View = "3d" | "plan";
-type Tab = "data" | "design" | "level" | "report";
+type Tab = "data" | "design" | "level" | "services" | "report";
 const TABS: [Tab, string, string][] = [
   ["data", "Data", "M12 3 3 8l9 5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"],
   ["design", "Design", "M4 4h16v16H4zM10 4v16M10 12h10"],
   ["level", "Levelling", "M3 18c4-9 7-9 9-4s5 4 9-4M3 21h18"],
+  ["services", "Services", "M12 3v18M12 4h6v3M7 21h10M15 7h6"],
   ["report", "Report", "M5 3h10l4 4v14H5zM8 12h8M8 16h8M8 8h4"],
 ];
 const params = new URLSearchParams(location.search);
@@ -244,7 +245,7 @@ export default function App() {
             </dl>}
             {site.notes.map((n) => <p className="note" key={n}>{n}</p>)}
             <h2>Map layers</h2>
-            {toggle("houses", "Houses and trees (illustration)")}
+            {toggle("houses", "Buildings, trees and services")}
             {toggle("numbers", "Plot numbers")}
             {toggle("contours", "Contours, every 0.25 m")}
             {toggle("cutfill", "Cut and fill colours")}
@@ -290,6 +291,17 @@ export default function App() {
             {earth.steps > 1 && <p className="note">The land is split into {earth.steps} steps. Roads crossing a step need ramps, which are not designed yet.</p>}
             {!earth.within_depth_limit && <p className="note">Even with {earth.steps} steps the change is deeper than your limit.</p>}
           </> : <p className="hint">Add a DTM or LAZ file to level this land.</p>)}
+
+          {tab === "services" && option && <>
+            <h2>Services and quantities</h2>
+            <table>
+              <tbody>{option.services.schedule.map((r) => (
+                <tr key={r.item}><td>{r.item}</td><td>{r.qty ? `${fmt(r.qty)} ${r.unit}` : "—"}</td></tr>
+              ))}</tbody>
+            </table>
+            {option.services.missing.length > 0 && <p className="note">No free space for: {option.services.missing.join(", ")}. Make a plot into amenity to add room.</p>}
+            <p className="note">Planning positions for budgeting. Pipe sizes, drain gradients, electrical load and plant capacity need an engineer.</p>
+          </>}
 
           {tab === "report" && option && <>
             <h2>Area schedule</h2>

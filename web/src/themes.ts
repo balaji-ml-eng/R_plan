@@ -1,27 +1,28 @@
 /** Colour sets. INK is the live set used by every drawing; setTheme swaps it. */
 const day = {
-  plot: "#f6e8bf", plotLine: "#a88a3c", road: "#59616b", roadEdge: "#f4f2ec", centre: "#ffd766",
-  park: "#7fb56a", parkLine: "#4c7d3c", amenity: "#86b6d9", amenityLine: "#3d6d94", land: "#ffffff",
-  boundary: "#1b2733", ground: "#cfc3a5", sky: "#dce6ee", grid: "#c3ced9", gridMinor: "#d0dae3",
-  rim: "#e8590c", leaves: "#3f8f4e", amenityWall: "#e6f0f6", amenityRoof: "#2f6f8f",
-  roofs: ["#c65f3d", "#2f6f7a", "#b4863f"], walls: ["#fbf7ee", "#f3e7d3", "#eef1f2", "#f6ead6"],
+  plot: "#f7f4ec", plotLine: "#56606b", road: "#737a83", roadEdge: "#454c55", centre: "#ffffff",
+  park: "#bdd4a4", parkLine: "#5f7d48", amenity: "#d5e4c4", amenityLine: "#5f7d48", land: "#ffffff",
+  boundary: "#b4432f", ground: "#e8e6df", sky: "#e8ecf0", rim: "#b4432f", ink: "#1f2a37",
+  house: "#dda68c", footpath: "#e6d3c5", tree: "#7fa15c", treeLine: "#486634",
+  base: ["#8c8274", "#a89e8e", "#c6bdac"],
 };
 export type Ink = typeof day;
 
 export const THEMES: { id: string; name: string; swatch: string; ink: Ink }[] = [
-  { id: "day", name: "Daylight", swatch: "#0f766e", ink: day },
+  { id: "day", name: "Light", swatch: "#ffffff", ink: day },
   {
-    id: "sand", name: "Sandstone", swatch: "#b4532a", ink: {
-      ...day, plot: "#f3e2c2", plotLine: "#9c7440", road: "#6a6058", park: "#96ad66", parkLine: "#66793d",
-      amenity: "#a9c3c4", amenityLine: "#53787a", sky: "#ece3d3", grid: "#d5c8b0", gridMinor: "#ded3bf",
-      rim: "#b4532a", leaves: "#718c42", amenityRoof: "#4f7f81", roofs: ["#b4532a", "#8a5a3b", "#c98a3d"],
+    id: "sand", name: "Warm paper", swatch: "#e6d3b3", ink: {
+      ...day, plot: "#faf1dd", plotLine: "#6b5a45", road: "#857a6c", roadEdge: "#554b3f", park: "#c6cd9c", amenity: "#dbe0bb",
+      land: "#fbf6ea", ground: "#eadfca", sky: "#efe8da", ink: "#33291d", house: "#cf9372", footpath: "#e2c9a8", tree: "#8c9a55",
     },
   },
   {
-    id: "night", name: "Night", swatch: "#111821", ink: {
-      ...day, plot: "#d9cfa8", plotLine: "#8a7b45", road: "#353c46", park: "#4f9466", parkLine: "#2f6b45",
-      amenity: "#5f8fb5", sky: "#10151d", grid: "#2b3440", gridMinor: "#1d242e", rim: "#4fd1a5",
-      leaves: "#3a8a58", ground: "#7d735f", roofs: ["#d2724f", "#3c8c94", "#c39a4a"],
+    id: "night", name: "Dark", swatch: "#161c24", ink: {
+      ...day, plot: "#2b333e", plotLine: "#8b98a9", road: "#171c23", roadEdge: "#8b98a9", centre: "#d7dde5",
+      park: "#2a4434", parkLine: "#7aa886", amenity: "#2d3f36", amenityLine: "#7aa886", land: "#202731",
+      boundary: "#ec8a72", ground: "#232a34", sky: "#131920", rim: "#ec8a72", ink: "#e8edf3",
+      house: "#96614f", footpath: "#4d4540", tree: "#568259", treeLine: "#a9d1ab",
+      base: ["#2f2d2a", "#3f3c37", "#514d46"],
     },
   },
 ];

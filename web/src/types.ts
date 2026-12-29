@@ -11,7 +11,16 @@ export interface Site {
 }
 export interface Plot { no: number; rings: Rings; sqft: number }
 export interface Edited extends Plot { to: "park" | "amenity" | "empty" }
+export interface Utility { kind: string; name: string; w: number; d: number; x: number; y: number; angle: number; rings: Rings }
+export interface Services {
+  footpaths: Rings[]; drains: Pt[][]; water: Pt[][]; sewer: Pt[][]; wall: Pt[][];
+  /** x, y and the direction the lamp arm points, in radians. */
+  poles: [number, number, number][];
+  manholes: Pt[]; pits: Pt[]; gates: { x: number; y: number; angle: number; width: number }[];
+  utilities: Utility[]; schedule: { item: string; qty: number; unit: string }[]; missing: string[];
+}
 export interface Option {
+  services: Services;
   edited: Edited[];
   label: string; plot_size: string; count: number; saleable_sqm: number; road_sqm: number;
   road_width: number; link_width: number;

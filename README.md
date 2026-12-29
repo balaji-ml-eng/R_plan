@@ -1,6 +1,6 @@
 # TerraPlot
 
-Give it the survey files of one piece of land. It levels the ground, then draws roads, plots, park and amenity.
+Give it the survey files of one piece of land. It levels the ground, then draws roads, plots, park and amenity, places the site services, and shows the result as a 2D layout sheet and a 3D view.
 
 ## Run
 
@@ -22,6 +22,12 @@ The first run needs an internet connection and takes a few minutes. The design a
 3. Change it: click a plot, or type in the design assistant ("remove plot 5", "make roads 12 m", "undo").
 4. Download DXF or GeoJSON.
 
+## What it places
+
+Street light poles, footpaths, storm water drains, water and sewer lines, manholes, rainwater recharge pits, compound wall, entrance gate, security cabin, transformer yard, overhead water tank, sewage treatment plant, club house and children's play area. The **Services** tab lists the quantities.
+
+These are planning positions for budgeting and discussion, not engineering design: pipe sizes, drain gradients, electrical load and plant capacity need the respective engineers. Houses, cars and trees are illustrations.
+
 ## Files it reads
 
 | File | Notes |
@@ -30,7 +36,7 @@ The first run needs an internet connection and takes a few minutes. The design a
 | Ground | DTM GeoTIFF with "dtm" or "dem" in the name, or LAZ/LAS |
 | Surface | DSM GeoTIFF with "dsm" in the name. Optional. |
 
-Downloads: DXF (UTM metres, one layer per use) and GeoJSON.
+Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.
 
 ## Not built yet
 

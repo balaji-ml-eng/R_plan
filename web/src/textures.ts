@@ -2,13 +2,14 @@
 import * as THREE from "three";
 import { sample, type Field } from "./field";
 import { INK } from "./themes";
+import { centre, houseOf } from "./design";
 import type { Option, Pt, Rings, Site } from "./types";
 
 interface Frame { x: number; y: number; w: number; h: number; k: number }
 
 export function frameOf(f: Field): Frame {
   const w = (f.cols - 1) * f.step, h = (f.rows - 1) * f.step;
-  return { x: f.x0, y: f.y0, w, h, k: 2048 / Math.max(w, h) };
+  return { x: f.x0, y: f.y0, w, h, k: 3072 / Math.max(w, h) };
 }
 
 function surface(fr: Frame, boundary: Pt[]) {
@@ -59,9 +60,9 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
       const g = sample(f, f.ground, x, y);
       let rgb: number[];
       if (mode === "survey") {
-        rgb = lerp([104, 118, 74], [170, 146, 104], (g - f.low) / span);
-        if (sample(f, f.objects, x, y) > 0.6) rgb = [72, 96, 56];
-      } else if (mode === "soil") rgb = [176, 140, 101];
+        rgb = lerp([139, 154, 110], [196, 176, 138], (g - f.low) / span);
+        if (sample(f, f.objects, x, y) > 0.6) rgb = [118, 134, 92];
+      } else if (mode === "soil") rgb = [198, 176, 146];
       else {
         const d = (g - sample(f, f.finished, x, y)) / Math.max(0.25, depth);
         rgb = lerp([236, 232, 222], d > 0 ? [196, 66, 44] : [44, 108, 190], Math.min(1, Math.abs(d)));
@@ -76,7 +77,7 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
     // Marching squares over the survey ground, one line every 0.25 m.
     ctx.lineWidth = 2;
     for (let level = Math.ceil(f.low * 4) / 4; level <= f.high; level += 0.25) {
-      ctx.strokeStyle = Math.abs(level - Math.round(level)) < 0.01 ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.35)";
+      ctx.strokeStyle = Math.abs(level - Math.round(level)) < 0.01 ? "rgba(92,72,45,0.75)" : "rgba(92,72,45,0.38)";
       ctx.beginPath();
       for (let j = 0; j < f.rows - 1; j++)
         for (let i = 0; i < f.cols - 1; i++) {
@@ -104,33 +105,108 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
 export function planTexture(f: Field, site: Site, option: Option) {
   const fr = frameOf(f);
   const { c, ctx, X, Y, trace } = surface(fr, site.boundary);
-  const paint = (rings: Rings, fill: string, line?: string, width = 0.12) => {
+  const k = fr.k, s = option.services;
+  let seed = 3;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const paint = (rings: Rings, fill: string | CanvasPattern, line?: string, width = 0.12) => {
     trace(rings);
     ctx.fillStyle = fill;
     ctx.fill("evenodd");
-    if (line) { ctx.strokeStyle = line; ctx.lineWidth = width * fr.k; ctx.stroke(); }
+    if (line) { ctx.strokeStyle = line; ctx.lineWidth = width * k; ctx.stroke(); }
   };
-  ctx.fillStyle = INK.ground;
+  /** A repeatable surface: base colour with many small darker and lighter grains. */
+  const grain = (base: string, tones: string[], count: number, size: number) => {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 256;
+    const g = tile.getContext("2d")!;
+    g.fillStyle = base;
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < count; i++) {
+      g.fillStyle = tones[Math.floor(random() * tones.length)];
+      g.fillRect(random() * 256, random() * 256, size * (0.5 + random()), size * (0.5 + random()));
+    }
+    return ctx.createPattern(tile, "repeat")!;
+  };
+  const lawn = grain("#7f9a4b", ["#6f8a3d", "#8faa58", "#62802f", "#9ab462"], 5200, 3);
+  const asphalt = grain("#55585c", ["#494c50", "#62656a", "#404347"], 5000, 2);
+  const earth = grain("#c3b294", ["#b4a283", "#d0c1a5", "#a99677"], 3000, 3);
+  const paver = document.createElement("canvas");
+  paver.width = paver.height = Math.max(8, Math.round(0.6 * k));
+  const pg = paver.getContext("2d")!;
+  pg.fillStyle = "#b98c72";
+  pg.fillRect(0, 0, paver.width, paver.height);
+  pg.strokeStyle = "#96705a";
+  pg.lineWidth = 2;
+  pg.strokeRect(0, 0, paver.width, paver.height / 2);
+  pg.strokeRect(paver.width / 2, paver.height / 2, paver.width, paver.height / 2);
+  const paving = ctx.createPattern(paver, "repeat")!;
+
+  ctx.fillStyle = earth;
   ctx.fillRect(0, 0, c.width, c.height);
-  option.roads.forEach((r) => paint(r, INK.road, INK.roadEdge, 0.35));
-  option.plots.forEach((p) => paint(p.rings, INK.plot, INK.plotLine, 0.18));
-  option.park.forEach((r) => paint(r, INK.park, INK.roadEdge, 0.25));
-  option.amenity.forEach((r) => paint(r, INK.amenity, INK.roadEdge, 0.25));
-  // Centre line along each road piece that is long and simple.
-  ctx.setLineDash([2.2 * fr.k, 1.6 * fr.k]);
-  ctx.strokeStyle = INK.centre;
-  ctx.lineWidth = 0.18 * fr.k;
+  option.plots.forEach((p) => {
+    paint(p.rings, "#cfc4ae", "#efe9da", 0.14);
+    const h = houseOf(p, option.roads);
+    if (!h) return;
+    // Lawn behind and beside the house, paved drive in front.
+    paint(p.rings, lawn);
+    const [ux, uy] = h.front, vx = -uy, vy = ux, reach = h.d / 2 + 2.6, half = h.w / 2 + 0.3;
+    const q = (a: number, b: number): Pt => [h.x + vx * a + ux * b, h.y + vy * a + uy * b];
+    paint([[q(-half, -h.d / 2 - 0.3), q(half, -h.d / 2 - 0.3), q(half, reach), q(-half, reach)]], "#c9c0b0");
+  });
+  option.roads.forEach((r) => paint(r, asphalt));
+  s.footpaths.forEach((r) => paint(r, paving, "#ded8ca", 0.16));
+  option.park.forEach((r) => paint(r, lawn, "#e4ddcb", 0.3));
+  option.amenity.forEach((r) => paint(r, lawn, "#e4ddcb", 0.3));
+
+  // Walking path round each park.
+  ctx.strokeStyle = "#d8cbb0";
+  ctx.lineWidth = 1.1 * k;
+  ctx.lineJoin = "round";
+  for (const rings of option.park) {
+    const [mx, my] = centre(rings[0]);
+    trace([rings[0].map(([x, y]) => [x + Math.sign(mx - x) * 1.3, y + Math.sign(my - y) * 1.3] as Pt)]);
+    ctx.stroke();
+  }
+  for (const u of s.utilities)
+    paint(u.rings, u.kind === "play" ? "#d9a066" : "#b7b1a4", "#eee8d9", 0.25);
+
+  // Lane markings, drains, manholes and recharge pits.
+  ctx.setLineDash([2.4 * k, 1.8 * k]);
+  ctx.strokeStyle = "#e8d27a";
+  ctx.lineWidth = 0.14 * k;
   for (const [outer] of option.roads) {
     const open = outer.slice(0, -1);
     if (open.length > 6) continue;
     const sides = open.map((p, i) => ({ a: p, b: open[(i + 1) % open.length] }))
       .sort((p, q) => Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]) - Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]));
-    const [s, t] = sides;
-    if (!t) continue;
+    const [one, two] = sides;
+    if (!two) continue;
     ctx.beginPath();
-    ctx.moveTo(X((s.a[0] + t.b[0]) / 2), Y((s.a[1] + t.b[1]) / 2));
-    ctx.lineTo(X((s.b[0] + t.a[0]) / 2), Y((s.b[1] + t.a[1]) / 2));
+    ctx.moveTo(X((one.a[0] + two.b[0]) / 2), Y((one.a[1] + two.b[1]) / 2));
+    ctx.lineTo(X((one.b[0] + two.a[0]) / 2), Y((one.b[1] + two.a[1]) / 2));
     ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#3c3f42";
+  ctx.lineWidth = 0.22 * k;
+  for (const line of s.drains) { trace([line]); ctx.stroke(); }
+  const disc = ([x, y]: Pt, r: number, fill: string) => {
+    ctx.beginPath();
+    ctx.arc(X(x), Y(y), r * k, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  s.manholes.forEach((p) => { disc(p, 0.45, "#2f3134"); disc(p, 0.3, "#6d7175"); });
+  s.pits.forEach((p) => { disc(p, 0.6, "#b9b3a6"); disc(p, 0.4, "#3f6b78"); });
+  // Zebra crossing just inside each entrance.
+  ctx.fillStyle = "#e9e7e0";
+  for (const g of s.gates) {
+    const ux = Math.cos(g.angle), uy = Math.sin(g.angle);
+    for (let a = -g.width / 2 + 1.6; a < g.width / 2 - 1.8; a += 0.9) {
+      const q = (i: number, j: number): Pt => [g.x + ux * (a + i) - uy * j, g.y + uy * (a + i) + ux * j];
+      trace([[q(0, 2.6), q(0.45, 2.6), q(0.45, 4.6), q(0, 4.6)]]);
+      ctx.fill();
+    }
   }
   return toTexture(c);
 }

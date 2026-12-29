@@ -60,6 +60,20 @@ class SurveyTests(unittest.TestCase):
         self.assertLessEqual(e["max_depth_m"], 2.0)
         self.assertGreater(e["cut_m3"], 0)
 
+        # Services sit on the site, clear of plots and roads, and go into the drawing.
+        result = project.plan(a, {})
+        option, raw = result["options"][0], result["_raw"][0]
+        s = raw["services"]
+        self.assertTrue(option["services"]["poles"] and s["gates"] and s["wall"])
+        plots = [p for _, p in raw["numbered"]]
+        for u in s["utilities"]:
+            self.assertTrue(a.polygon.buffer(0.1).contains(u["shape"]), u["name"])
+            self.assertLess(u["shape"].intersection(raw["roads"]).area, 0.1, u["name"])
+            self.assertTrue(all(u["shape"].intersection(p).area < 0.1 for p in plots), u["name"])
+        dxf = self.dir / "out.dxf"
+        project.export_dxf(a, raw, dxf)
+        self.assertIn("STREET_LIGHT", dxf.read_text())
+
         # Removing one plot and turning another into park keeps the other numbers.
         before = project.plan(a, {})["options"][0]
         edits = [{"option": before["label"], "no": 1, "to": "empty"}, {"option": before["label"], "no": 2, "to": "park"}]
