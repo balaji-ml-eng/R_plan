@@ -1,0 +1,12 @@
+fastapi==0.162.5
+uvicorn==0.54.0
+python-multipart==0.0.32
+httpx==0.29.0
+shapely==2.1.2
+numpy==2.2.6
+scipy==1.15.3
+pyproj==3.7.1
+rasterio==1.4.4
+laspy==2.7.0
+lazrs==0.8.2
+ezdxf==1.4.5

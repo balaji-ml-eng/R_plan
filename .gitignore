@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+node_modules/
+web/dist/
+sample_land/
+*.log
+.env
