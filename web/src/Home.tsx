@@ -1,3 +1,6 @@
+import "@fontsource/cormorant-garamond/300.css";
+import "@fontsource/cormorant-garamond/400.css";
+import "@fontsource/cormorant-garamond/400-italic.css";
 import { useState } from "react";
 
 /** The chapters of the film, with the second each one starts. */
@@ -20,12 +23,11 @@ export default function Home({ onLoad, onSample, busy }: { onLoad: () => void; o
       <video src="/intro.mp4" poster={still ? "/intro.jpg" : undefined} muted loop playsInline autoPlay={!still}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} />
       <header className="brand">
-        <svg viewBox="0 0 16 16" width="20" height="20"><path d="M1 1h14v14H1zM7 1v14M9 1v14M1 5.5h6M1 10.5h6M9 8h6" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
-        TerraPlot
+        <span><b>TerraPlot</b><small>Land development planning</small></span>
       </header>
       <section>
-        <h1>Level the land,<br />then plan it.</h1>
-        <p>Give it the survey of one piece of land. It works out the finished ground, the roads, the house plots and the park.</p>
+        <h1><span>Where land becomes</span> <em>a neighbourhood.</em></h1>
+        <p>From the survey of one piece of land to a finished layout: ground levels, roads, house plots, park and site services, drawn for you.</p>
         <div className="row">
           <button className="button primary" onClick={onLoad}>Load land data</button>
           <button className="button" onClick={onSample} disabled={busy}>Try with sample land</button>
