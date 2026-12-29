@@ -4,13 +4,20 @@ Give it the survey files of one piece of land. It levels the ground, then draws 
 
 ## Run
 
+On Windows, install these once:
+
+- [Python](https://www.python.org/downloads/) 3.10 or newer (tick "Add python.exe to PATH")
+- [Node.js](https://nodejs.org) 18 or newer
+
+Download the code (`git clone https://github.com/balaji-ml-eng/R_plan.git`, or **Code → Download ZIP** on GitHub), then:
+
 Double-click `start.bat`. It sets the app up the first time, then opens http://localhost:8600.
 
-Needs Python 3.10 or newer and Node.js. The design assistant answers common commands on its own; for free wording it also needs [Ollama](https://ollama.com) with the `qwen2.5:7b` model.
+The first run needs an internet connection and takes a few minutes. The design assistant answers common commands on its own; for free wording it also needs [Ollama](https://ollama.com) with the `qwen2.5:7b` model.
 
 ## Using it
 
-1. **Load land data**: add the boundary and ground files, then **Create design**.
+1. On the opening page choose **Try with sample land**, or **Load land data** and add your boundary and ground files, then **Create design**.
 2. The land is levelled, then roads, plots, park and amenity are drawn. Pick one of the layout options.
 3. Change it: click a plot, or type in the design assistant ("remove plot 5", "make roads 12 m", "undo").
 4. Download DXF or GeoJSON.

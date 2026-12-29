@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Chat, { type Message } from "./Chat";
+import Home from "./Home";
 import Load, { type Progress } from "./Load";
 import { INK, fmt, pathOf } from "./draw";
 import PlanView from "./PlanView";
@@ -74,6 +75,7 @@ export default function App() {
 
   const load = useCallback(async (chosenFiles?: File[]) => {
     setError("");
+    setDialog(true);
     setProgress("reading");
     try {
       const body = new FormData();
@@ -190,14 +192,22 @@ export default function App() {
     </label>
   );
 
-  if (!site || (!plan && progress !== "idle")) return (
-    <div className="start">
-      <div className="card">
-        <div className="brand"><Mark />TerraPlot</div>
-        <h1>Level the land, then plan it</h1>
-        <p>Add the survey files of one piece of land. The finished ground, roads, plots and park are worked out automatically.</p>
+  const sheet = dialog && (
+    <div className="scrim" onClick={(e) => e.target === e.currentTarget && progress === "idle" && setDialog(false)}>
+      <aside className="sheet" role="dialog" aria-label="Load land data">
+        <header><h1>Load land data</h1>{progress === "idle" && <button className="close" title="Close" onClick={() => setDialog(false)}>×</button>}</header>
+        <p>Add the files of one piece of land. A boundary is needed; ground files make it level the land first.</p>
         {loader}
-      </div>
+      </aside>
+    </div>
+  );
+
+  if (!site || (!plan && progress !== "idle")) return (
+    <div className="start"
+      onDragOver={(e) => { e.preventDefault(); if (!dialog && e.dataTransfer.types.includes("Files")) openLoad(); }}
+      onDrop={(e) => e.preventDefault()}>
+      <Home onLoad={openLoad} onSample={() => load()} busy={progress !== "idle"} />
+      {sheet}
     </div>
   );
 
@@ -374,9 +384,7 @@ export default function App() {
         ? <Chat messages={messages} waiting={waiting} onSend={ask} onClose={() => setChatOpen(false)} />
         : <button className="button primary askai" onClick={() => setChatOpen(true)}>Ask AI to change the design</button>}
 
-      {dialog && <div className="modal" onClick={(e) => e.target === e.currentTarget && progress === "idle" && setDialog(false)}>
-        <div className="card"><button className="close" onClick={() => setDialog(false)}>×</button><h1>Load land data</h1>{loader}</div>
-      </div>}
+      {sheet}
 
       {cursor?.plot && !current && <div className="readout"><b>Plot {cursor.plot.no}</b><span>{settings.plot_size.replace("x", " × ")} ft</span><span>{fmt(cursor.plot.sqft)} sq ft</span><span>{fmt(cursor.plot.sqft / 10.7639, 1)} m²</span></div>}
 

@@ -1,12 +1,19 @@
+# Exact versions up to Python 3.13; newer Pythons need newer builds of the compiled packages.
 fastapi==0.162.5
 uvicorn==0.54.0
 python-multipart==0.0.32
 httpx==0.29.0
-shapely==2.1.2
-numpy==2.2.6
-scipy==1.15.3
-pyproj==3.7.1
-rasterio==1.4.4
+shapely==2.1.2; python_version < "3.14"
+shapely>=2.1.2; python_version >= "3.14"
+numpy==2.2.6; python_version < "3.14"
+numpy>=2.2.6; python_version >= "3.14"
+scipy==1.15.3; python_version < "3.14"
+scipy>=1.15.3; python_version >= "3.14"
+pyproj==3.7.1; python_version < "3.14"
+pyproj>=3.7.1; python_version >= "3.14"
+rasterio==1.4.4; python_version < "3.14"
+rasterio>=1.4.4; python_version >= "3.14"
 laspy==2.7.0
-lazrs==0.8.2
+lazrs==0.8.2; python_version < "3.14"
+lazrs>=0.8.2; python_version >= "3.14"
 ezdxf==1.4.5
