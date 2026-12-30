@@ -36,7 +36,7 @@ class Site:
 
 
 def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | None = None,
-              laz: Path | None = None) -> Site:
+              laz: Path | None = None, epsg: int | None = None) -> Site:
     ring = files.read_boundary(boundary)
     utm = files.utm_for(*ring[0])
     to_utm = Transformer.from_crs(4326, utm, always_xy=True)
@@ -62,7 +62,7 @@ def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | No
     sources = [boundary.name]
     ground = surface = None
     if laz:
-        ground, surface, laz_notes = files.read_point_cloud(laz, grid, origin, utm, inside)
+        ground, surface, laz_notes = files.read_point_cloud(laz, grid, origin, utm, inside, epsg)
         notes += laz_notes
         sources.append(laz.name)
     if dtm:

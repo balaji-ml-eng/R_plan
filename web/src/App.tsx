@@ -17,13 +17,13 @@ interface Edit { option: string; no: number; to: "park" | "amenity" | "empty" }
 interface Design { settings: Settings; edits: Edit[] }
 type Rates = Partial<Record<keyof typeof RATES, string>>;
 type View = "3d" | "plan";
-type Tab = "data" | "design" | "level" | "services" | "report";
+type Tab = "data" | "design" | "level" | "services";
+type Side = "layouts" | "cost" | "ai";
 const TABS: [Tab, string, string][] = [
   ["data", "Data", "M12 3 3 8l9 5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"],
   ["design", "Design", "M4 4h16v16H4zM10 4v16M10 12h10"],
   ["level", "Levelling", "M3 18c4-9 7-9 9-4s5 4 9-4M3 21h18"],
   ["services", "Services", "M12 3v18M12 4h6v3M7 21h10M15 7h6"],
-  ["report", "Report", "M5 3h10l4 4v14H5zM8 12h8M8 16h8M8 8h4"],
 ];
 const params = new URLSearchParams(location.search);
 
@@ -52,8 +52,9 @@ export default function App() {
   const [theme, setThemeId] = useState(() => setTheme(params.get("theme") || localStorage.getItem("theme") || "day"));
   const [dialog, setDialog] = useState(params.has("load"));
   const [files, setFiles] = useState<File[]>([]);
+  const [epsg, setEpsg] = useState("");
   const [progress, setProgress] = useState<Progress>("idle");
-  const [chatOpen, setChatOpen] = useState(window.innerWidth > 1300);
+  const [side_, setSide] = useState<Side>("layouts");
   const [messages, setMessages] = useState<Message[]>([]);
   const [waiting, setWaiting] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -62,7 +63,7 @@ export default function App() {
   const [view, setView] = useState<View>((params.get("view") as View) || "3d");
   const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "design");
   const [open, setOpen] = useState(true);
-  const [stage, setStage] = useState(params.has("stage") ? Number(params.get("stage")) : 0);
+  const [stage, setStage] = useState(Math.min(STAGES.length - 1, Math.max(0, Number(params.get("stage")) || 0)));
   const [playing, setPlaying] = useState(!params.has("stage"));
   const [stretch, setStretch] = useState(2);
   const [layers, setLayers] = useState<Layers>({ numbers: true, houses: true, contours: true, cutfill: params.has("cutfill"), dimensions: true });
@@ -74,13 +75,14 @@ export default function App() {
   const [rates, setRates] = useState<Rates>({});
   const latest = useRef(0);
 
-  const load = useCallback(async (chosenFiles?: File[]) => {
+  const load = useCallback(async (chosenFiles?: File[], code?: string) => {
     setError("");
     setDialog(true);
     setProgress("reading");
     try {
       const body = new FormData();
       chosenFiles?.forEach((f) => body.append("uploads", f));
+      if (code) body.append("epsg", code);
       const next = await call<Site>(chosenFiles ? "/api/site" : "/api/sample", { method: "POST", body: chosenFiles ? body : undefined });
       setProgress("designing");
       setPlan(null);
@@ -182,7 +184,7 @@ export default function App() {
     }
   };
 
-  const loader = <Load files={files} setFiles={setFiles} progress={progress} error={error} onCreate={() => load(files)} onSample={() => load()} />;
+  const loader = <Load files={files} setFiles={setFiles} epsg={epsg} setEpsg={setEpsg} progress={progress} error={error} onCreate={() => load(files, epsg)} onSample={() => load()} />;
   const openLoad = () => { setError(""); setDialog(true); };
   const current = option && [...option.plots, ...option.edited].find((p) => p.no === picked);
   const currentUse = option?.edited.find((p) => p.no === picked)?.to;
@@ -215,22 +217,17 @@ export default function App() {
   const geo = cursor && { lat: site.geo.lat + cursor.y * site.geo.dlat, lon: site.geo.lon + cursor.x * site.geo.dlon };
 
   return (
-    <div className={`app${open ? "" : " closed"}${chatOpen ? " chatting" : ""}`}
+    <div className={`app${open ? "" : " closed"}${view === "3d" ? " model" : ""}`}
       onDragOver={(e) => { e.preventDefault(); if (!dialog && e.dataTransfer.types.includes("Files")) openLoad(); }}
       onDrop={(e) => e.preventDefault()}>
       <div className="map">
         {view === "3d"
           ? (plan && <Scene3D ref={scene} site={site} earth={earth} option={option} stage={stage} layers={layers} stretch={stretch} theme={theme} onPick={setPicked}
-              panelWidth={(open ? 312 : 0) - (chatOpen ? 300 : 0)} onCursor={setCursor} onHeading={setHeading} />)
+              onCursor={setCursor} onHeading={setHeading} />)
           : <PlanView site={site} option={option} edge={edge} onEdge={(i) => set("road_edge", i)} onPick={setPicked} />}
       </div>
 
       {open && <aside className="panel">
-        <div className="head">
-          <div className="brand"><Mark />TerraPlot</div>
-          <b>{site.name}</b>
-          <span>{fmt(site.acres, 2)} acres · {fmt(site.area_sqm)} m²</span>
-        </div>
         <div className="tabs">{TABS.map(([id, name, path]) => (
           <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon d={path} />{name}</button>
         ))}</div>
@@ -303,53 +300,32 @@ export default function App() {
             <p className="note">Planning positions for budgeting. Pipe sizes, drain gradients, electrical load and plant capacity need an engineer.</p>
           </>}
 
-          {tab === "report" && option && <>
-            <h2>Area schedule</h2>
-            <table>
-              <thead><tr><th>Use</th><th>m²</th><th>%</th></tr></thead>
-              <tbody>{option.areas.map((a, i) => (
-                <tr key={a.use}><td><i style={{ background: SWATCH[i] }} />{a.use}</td><td>{fmt(a.sqm)}</td><td>{fmt(a.pct, 1)}</td></tr>
-              ))}</tbody>
-              <tfoot><tr><td>Total</td><td>{fmt(site.area_sqm)}</td><td>100</td></tr></tfoot>
-            </table>
-            <h2>Checks</h2>
-            <ul className="checks">{option.checks.map((c) => <li key={c.name} className={c.ok ? "ok" : "bad"}>{c.name}</li>)}</ul>
-            <p className="note">A design pre-check, not a planning approval. Confirm park, amenity and road rules with your authority.</p>
-            <h2>Money estimate</h2>
-            {(Object.keys(RATES) as (keyof typeof RATES)[]).map((k) => (
-              <label className="rate" key={k}>{RATES[k]}
-                <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
-              </label>
-            ))}
-            <Money rates={rates} option={option} cut={earth?.cut_m3 ?? 0} fill={earth?.fill_m3 ?? 0} />
-          </>}
         </div>
-        {option && <div className="foot">
-          <a className="button primary" href={`/api/export/${site.id}/${chosen}.dxf`}>Download DXF</a>
-          <a className="button" href={`/api/export/${site.id}/${chosen}.geojson`}>GeoJSON</a>
-        </div>}
       </aside>}
       <button className="collapse" onClick={() => setOpen(!open)} title={open ? "Hide panel" : "Show panel"}><Icon d={open ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"} /></button>
 
-      <div className="topbar">
+      <header className="appbar">
+        <button className="wordmark" title="Back to the opening page" onClick={() => { setSite(null); setPlan(null); }}>Aakar</button>
+        <div className="project"><b>{site.name}</b><span>{fmt(site.acres, 2)} acres · {fmt(site.area_sqm)} m²</span></div>
         <div className="pill">
-          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D scene</button>
-          <button className={view === "plan" ? "on" : ""} onClick={() => setView("plan")}>2D plan</button>
+          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D model</button>
+          <button className={view === "plan" ? "on" : ""} onClick={() => setView("plan")}>2D drawing</button>
         </div>
-        <button className="button primary" onClick={openLoad}>Load land data</button>
-        <button className="button" onClick={undo} disabled={!history.length}>Undo</button>
-        <div className="themes">{THEMES.map((t) => (
-          <button key={t.id} title={t.name} className={theme === t.id ? "on" : ""} style={{ background: t.swatch }}
-            onClick={() => { setThemeId(setTheme(t.id)); localStorage.setItem("theme", t.id); }} />
-        ))}</div>
-      </div>
-
-      {option && <div className="kpis">
-        <div><b>{option.count}</b><span>plots</span></div>
-        <div><b>{fmt(option.saleable_sqm * 10.7639)}</b><span>sq ft to sell</span></div>
-        <div><b>{fmt(option.areas[1].pct, 0)}%</b><span>roads</span></div>
-        <div><b>{fmt(option.areas[2].pct, 0)}%</b><span>park</span></div>
-      </div>}
+        {option && <div className="kpis">
+          <div><b>{option.count}</b><span>plots</span></div>
+          <div><b>{fmt(option.saleable_sqm * 10.7639)}</b><span>sq ft to sell</span></div>
+          <div><b>{fmt(option.areas[1].pct, 0)}%</b><span>roads</span></div>
+          <div><b>{fmt(option.areas[2].pct, 0)}%</b><span>park</span></div>
+        </div>}
+        <div className="actions">
+          <div className="themes">{THEMES.map((t) => (
+            <button key={t.id} title={t.name} className={theme === t.id ? "on" : ""} style={{ background: t.swatch }}
+              onClick={() => { setThemeId(setTheme(t.id)); localStorage.setItem("theme", t.id); }} />
+          ))}</div>
+          <button className="bar-button" onClick={undo} disabled={!history.length}>Undo</button>
+          <button className="bar-button solid" onClick={openLoad}>Load land data</button>
+        </div>
+      </header>
 
       {view === "3d" && <div className="tools">
         <button title="Reset view" onClick={() => scene.current?.home()}><span className="compass" style={{ transform: `rotate(${heading}deg)` }}><i />N</span></button>
@@ -362,24 +338,57 @@ export default function App() {
         <button title="Houses and trees" className={layers.houses ? "on" : ""} onClick={() => setLayers({ ...layers, houses: !layers.houses })}><Icon d="M4 11 12 4l8 7M6 10v10h12V10" /></button>
       </div>}
 
-      <div className="dock">
-        {view === "3d" && <div className="stages">
-          <button className="play" title="Play" onClick={() => { setStage(0); setPlaying(true); }}><Icon d="M8 5v14l11-7Z" /></button>
-          {STAGES.map((name, i) => (
-            <button key={name} className={i === stage ? "step on" : i < stage ? "step done" : "step"} onClick={() => { setPlaying(false); setStage(i); }}>
-              <i />{name}
-            </button>
-          ))}
+      {view === "3d" && <div className="stagebar">
+        <button className="play" title="Play" onClick={() => { setStage(0); setPlaying(true); }}><Icon d="M8 5v14l11-7Z" /></button>
+        {STAGES.map((name, i) => (
+          <button key={name} className={i === stage ? "step on" : i < stage ? "step done" : "step"} onClick={() => { setPlaying(false); setStage(i); }}>
+            <i />{name}
+          </button>
+        ))}
+      </div>}
+
+      <aside className="results">
+        <div className="tabs">{([["layouts", "Layouts"], ["cost", "Cost"], ["ai", "Ask AI"]] as [Side, string][]).map(([id, name]) => (
+          <button key={id} className={side_ === id ? "on" : ""} onClick={() => setSide(id)}>{name}</button>
+        ))}</div>
+        {side_ === "ai" ? <Chat messages={messages} waiting={waiting} onSend={ask} /> : <div className="body">
+          {side_ === "layouts" && option && <>
+            <h2>Choose a layout</h2>
+            <div className="options">
+              {plan?.options.map((o, i) => (
+                <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => setChosen(i)}>
+                  <Thumb site={site} option={o} />
+                  <span><b>{o.label}</b><em>{o.count} plots</em><small>{o.areas[0].pct}% plots · {o.areas[1].pct}% roads</small></span>
+                </button>
+              ))}
+            </div>
+            <h2>Area schedule</h2>
+            <table>
+              <thead><tr><th>Use</th><th>m²</th><th>%</th></tr></thead>
+              <tbody>{option.areas.map((a, i) => (
+                <tr key={a.use}><td><i style={{ background: SWATCH[i] }} />{a.use}</td><td>{fmt(a.sqm)}</td><td>{fmt(a.pct, 1)}</td></tr>
+              ))}</tbody>
+              <tfoot><tr><td>Total</td><td>{fmt(site.area_sqm)}</td><td>100</td></tr></tfoot>
+            </table>
+            <h2>Checks</h2>
+            <ul className="checks">{option.checks.map((c) => <li key={c.name} className={c.ok ? "ok" : "bad"}>{c.name}</li>)}</ul>
+            <p className="note">A design pre-check, not a planning approval. Confirm park, amenity and road rules with your authority.</p>
+          </>}
+          {side_ === "cost" && option && <>
+            <h2>Money estimate</h2>
+            {(Object.keys(RATES) as (keyof typeof RATES)[]).map((k) => (
+              <label className="rate" key={k}>{RATES[k]}
+                <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
+              </label>
+            ))}
+            <Money rates={rates} option={option} cut={earth?.cut_m3 ?? 0} fill={earth?.fill_m3 ?? 0} />
+          </>}
         </div>}
-        <div className="options">
-          {plan?.options.map((o, i) => (
-            <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => setChosen(i)}>
-              <Thumb site={site} option={o} />
-              <span><b>{o.label}</b><em>{o.count} plots</em><small>{o.areas[0].pct}% plots · {o.areas[1].pct}% roads</small></span>
-            </button>
-          ))}
-        </div>
-      </div>
+        {option && side_ !== "ai" && <div className="foot">
+          <a className="button primary" href={`/api/export/${site.id}/${chosen}.dxf`}>Download DXF</a>
+          <a className="button" href={`/api/export/${site.id}/${chosen}.geojson`}>GeoJSON</a>
+        </div>}
+      </aside>
 
       {(busy || error || plan?.message) && <div className={error || plan?.message ? "toast error" : "toast"}>{error || plan?.message || `${busy}…`}</div>}
       {current && <div className="plotmenu">
@@ -391,10 +400,6 @@ export default function App() {
           {currentUse && <button className="button primary" onClick={() => editPlot(current.no, "plot")}>Restore plot</button>}
         </div>
       </div>}
-
-      {chatOpen
-        ? <Chat messages={messages} waiting={waiting} onSend={ask} onClose={() => setChatOpen(false)} />
-        : <button className="button primary askai" onClick={() => setChatOpen(true)}>Ask AI to change the design</button>}
 
       {sheet}
 
@@ -463,8 +468,4 @@ function Thumb({ site, option }: { site: Site; option: Option }) {
       {option.plots.map((p) => <path key={p.no} d={pathOf(p.rings)} fill={INK.plot} stroke={INK.plotLine} strokeWidth={w / 300} />)}
     </svg>
   );
-}
-
-function Mark() {
-  return <svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 1h14v14H1zM7 1v14M9 1v14M1 5.5h6M1 10.5h6M9 8h6" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>;
 }

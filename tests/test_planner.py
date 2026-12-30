@@ -3,10 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from shapely.geometry import LineString, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from planner import assistant, layout, project, sample  # noqa: E402
+from planner import assistant, files, layout, project, sample  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -55,6 +56,21 @@ class SurveyTests(unittest.TestCase):
         b = project.load_site("b", kml, laz=self.dir / "points.laz")
         self.assertAlmostEqual(a.polygon.area, 3900, delta=200)
         self.assertLess(abs(a.ground[a.inside] - b.ground[b.inside]).mean(), 0.05)
+        # A point cloud without a coordinate system needs its EPSG code when it is not in UTM.
+        import laspy
+        from pyproj import Transformer
+        cloud = laspy.read(self.dir / "points.laz")
+        to = Transformer.from_crs(cloud.header.parse_crs(), 3857, always_xy=True)
+        x, y = to.transform(np.asarray(cloud.x), np.asarray(cloud.y))
+        bare = laspy.LasData(laspy.LasHeader(point_format=0, version="1.2"))
+        bare.header.offsets, bare.header.scales = [x.min(), y.min(), 0], [0.01, 0.01, 0.01]
+        bare.x, bare.y, bare.z, bare.classification = x, y, cloud.z, cloud.classification
+        bare.write(self.dir / "bare.las")
+        with self.assertRaisesRegex(files.InputError, "EPSG"):
+            project.load_site("c", kml, laz=self.dir / "bare.las")
+        c = project.load_site("c", kml, laz=self.dir / "bare.las", epsg=3857)
+        self.assertLess(abs(c.ground[c.inside] - b.ground[b.inside]).mean(), 0.2)
+
         e = project.plan(a, {})["earthwork"]
         self.assertLess(abs(e["spare_m3"]), 5)
         self.assertLessEqual(e["max_depth_m"], 2.0)

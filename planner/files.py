@@ -106,7 +106,7 @@ def read_raster(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray) ->
     return _fill_gaps(z)
 
 
-def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray):
+def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray, epsg: int | None = None):
     """Return (ground, surface, notes) grids from a LAS/LAZ file."""
     ny, nx = grid.X.shape
     n = ny * nx
@@ -117,6 +117,13 @@ def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarra
     notes: list[str] = []
     with laspy.open(path) as reader:
         crs = reader.header.parse_crs()
+        if crs is None and epsg:
+            try:
+                crs = CRS.from_epsg(epsg)
+            except Exception as exc:
+                raise InputError(f"EPSG:{epsg} is not a known coordinate system.") from exc
+        unknown = crs is None
+        mins, maxs = reader.header.mins, reader.header.maxs
         convert = None
         if crs is None:
             notes.append("The LAZ file has no coordinate system. It was read as UTM metres for this location.")
@@ -141,7 +148,11 @@ def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarra
             ground_points += int(is_ground.sum())
             np.minimum.at(ground, k[is_ground], z[is_ground])
     if not used:
-        raise InputError("No LAZ points fall inside the boundary. Check the coordinate system.")
+        where = f"Its points run from x {mins[0]:,.0f} to {maxs[0]:,.0f} and y {mins[1]:,.0f} to {maxs[1]:,.0f}."
+        if unknown:
+            raise InputError(f"{path.name} has no coordinate system, so it could not be placed on your boundary. {where} "
+                             "Enter its EPSG code in the coordinate system box (ask your surveyor) and try again.")
+        raise InputError(f"No points of {path.name} fall inside the boundary. {where} Check that both files are for the same land.")
     shape = grid.X.shape
     surface = np.where(np.isfinite(top), top, np.nan).reshape(shape)
     if ground_points > 0.05 * used:

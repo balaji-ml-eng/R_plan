@@ -61,7 +61,10 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
       let rgb: number[];
       if (mode === "survey") {
         rgb = lerp([139, 154, 110], [196, 176, 138], (g - f.low) / span);
-        if (sample(f, f.objects, x, y) > 0.6) rgb = [118, 134, 92];
+        // Light from the north-west, as on a survey relief map.
+        const slope = (sample(f, f.ground, x + 0.8, y - 0.8) - sample(f, f.ground, x - 0.8, y + 0.8)) / 2.26;
+        const shade = Math.min(1.25, Math.max(0.62, 1 + slope * 1.1));
+        rgb = rgb.map((v) => Math.min(255, v * shade));
       } else if (mode === "soil") rgb = [198, 176, 146];
       else {
         const d = (g - sample(f, f.finished, x, y)) / Math.max(0.25, depth);

@@ -1,4 +1,4 @@
-"""TerraPlot server: python app.py, then open http://localhost:8600"""
+"""Aakar server: python app.py, then open http://localhost:8600"""
 from __future__ import annotations
 
 import shutil
@@ -7,14 +7,14 @@ import uuid
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from planner import assistant, files, project, sample
 
 ROOT = Path(__file__).resolve().parent
-app = FastAPI(title="TerraPlot")
+app = FastAPI(title="Aakar")
 SITES: dict[str, project.Site] = {}
 PLANS: dict[str, dict] = {}
 
@@ -39,14 +39,15 @@ def input_error(_request, exc):
 @app.post("/api/sample")
 def load_sample():
     folder = ROOT / "sample_land"
-    if not (folder / "points.laz").exists():
+    made = folder / "points.laz"
+    if not made.exists() or made.stat().st_mtime < Path(sample.__file__).stat().st_mtime:
         sample.write(folder)
     return _register(project.load_site("Sample land (generated)", folder / "boundary.kml",
                                        folder / "dtm.tif", folder / "dsm.tif"))
 
 
 @app.post("/api/site")
-def load_files(uploads: list[UploadFile] = File(...)):
+def load_files(uploads: list[UploadFile] = File(...), epsg: int | None = Form(None)):
     with tempfile.TemporaryDirectory() as tmp:
         found: dict[str, Path] = {}
         for up in uploads:
@@ -75,7 +76,7 @@ def load_files(uploads: list[UploadFile] = File(...)):
         try:
             name = found["boundary"].stem
             name = "My land" if name.lower() in ("boundary", "site", "polygon") else name
-            site = project.load_site(name, **found)
+            site = project.load_site(name, **found, epsg=epsg)
         except files.InputError:
             raise
         except Exception as exc:  # unreadable or damaged files

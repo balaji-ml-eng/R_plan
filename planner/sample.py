@@ -12,18 +12,27 @@ CORNERS = [(0, 0), (69, 3), (65, 62), (3, 59)]
 E0, N0 = 759_000.0, 1_449_000.0
 
 
+RELIEF = 0.55  # keeps the sample levellable as one platform within a 2 m cut or fill
+
+
 def ground(x, y):
-    bump = 0.7 * np.exp(-((x - 45) ** 2 + (y - 42) ** 2) / 220)
-    dip = -0.6 * np.exp(-((x - 18) ** 2 + (y - 18) ** 2) / 160)
-    return 900 + 0.028 * y + 0.010 * x + bump + dip
+    """Uneven ground: two knolls, a hollow, a gully and broken surface."""
+    hill = lambda cx, cy, spread: np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / spread)
+    shape = (2.6 * hill(48, 44, 260) + 1.8 * hill(12, 50, 180) - 2.4 * hill(22, 16, 200)
+             - 1.5 * np.exp(-((x - 40 - 0.45 * y) ** 2) / 30)
+             + 0.6 * np.sin(x / 5.5) * np.cos(y / 7) + 0.35 * np.sin((x + y) / 3.7))
+    return 900 + 0.02 * y + RELIEF * shape
 
 
 def objects(x, y):
+    """Trees, scrub and a shed standing on the ground."""
     h = np.zeros_like(x)
     h[(x > 10) & (x < 19) & (y > 38) & (y < 46)] = 3.5
-    for tx, ty in ((52, 14), (57, 20), (30, 52)):
+    trees = ((52, 14, 3.2, 5.5), (57, 20, 2.6, 4.5), (30, 52, 3.0, 5), (8, 12, 2.4, 4), (44, 8, 1.8, 3),
+             (61, 48, 2.8, 4.8), (36, 30, 1.6, 2.6), (24, 34, 1.3, 1.8), (50, 34, 1.1, 1.4), (15, 27, 1.2, 1.5), (40, 55, 1.4, 2.2))
+    for tx, ty, radius, height in trees:
         r = np.hypot(x - tx, y - ty)
-        h = np.maximum(h, np.where(r < 3, 5 * (1 - r / 4), 0))
+        h = np.maximum(h, np.where(r < radius, height * np.sqrt(np.clip(1 - (r / radius) ** 2, 0, 1)), 0))
     return h
 
 

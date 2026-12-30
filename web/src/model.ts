@@ -231,7 +231,7 @@ export function buildModel(site: Site, option: Option, toScene: (x: number, y: n
     box(g.x, g.y, 4.9, g.width + 1.6, 0.85, 0.5, g.angle, "#2f4a3c");
   }
   for (const g of s.gates) {
-    const map = label("TERRAPLOT ENCLAVE", 1, "#f4efe2").material.map!;
+    const map = label("AAKAR ENCLAVE", 1, "#f4efe2").material.map!;
     const image = map.image as HTMLCanvasElement;
     const height = Math.min(0.7, ((g.width + 1) * image.height) / image.width);
     const sign = new THREE.PlaneGeometry((height * image.width) / image.height, height);

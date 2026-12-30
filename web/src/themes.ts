@@ -2,7 +2,7 @@
 const day = {
   plot: "#f7f4ec", plotLine: "#56606b", road: "#737a83", roadEdge: "#454c55", centre: "#ffffff",
   park: "#bdd4a4", parkLine: "#5f7d48", amenity: "#d5e4c4", amenityLine: "#5f7d48", land: "#ffffff",
-  boundary: "#b4432f", ground: "#e8e6df", sky: "#e8ecf0", rim: "#b4432f", ink: "#1f2a37",
+  boundary: "#b4432f", ground: "#e8e6df", sky: "#e9e7e2", rim: "#b4432f", ink: "#1f2a37",
   house: "#dda68c", footpath: "#e6d3c5", tree: "#7fa15c", treeLine: "#486634",
   base: ["#8c8274", "#a89e8e", "#c6bdac"],
 };

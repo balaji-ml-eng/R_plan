@@ -18,7 +18,7 @@ export interface SceneHandle { zoom(k: number): void; home(): void; top(): void 
 interface Props {
   site: Site; earth: Earthwork | null; option: Option | null; stage: number; layers: Layers; stretch: number; theme: string;
   onPick: (no: number | null) => void;
-  panelWidth: number; onCursor: (c: Cursor | null) => void; onHeading: (deg: number) => void;
+  onCursor: (c: Cursor | null) => void; onHeading: (deg: number) => void;
 }
 
 interface Model {
@@ -266,9 +266,7 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
     const watch = new ResizeObserver(() => {
       renderer.setSize(el.clientWidth, el.clientHeight);
       camera.aspect = el.clientWidth / el.clientHeight;
-      // Centre the land in the space not covered by the panel and the bottom bar.
-      const panel = latest.current.panelWidth;
-      camera.setViewOffset(el.clientWidth, el.clientHeight, -panel / 2, 55, el.clientWidth, el.clientHeight);
+      camera.updateProjectionMatrix();
       w.dirty = true;
     });
     watch.observe(el);
@@ -335,13 +333,6 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
   }, [site, earth, option, layers, stretch, props.theme]);
 
   useEffect(() => { if (world.current) world.current.dirty = true; }, [stage]);
-
-  useEffect(() => {
-    const w = world.current!, el = host.current!;
-    if (!el.clientWidth) return;
-    w.camera.setViewOffset(el.clientWidth, el.clientHeight, -props.panelWidth / 2, 55, el.clientWidth, el.clientHeight);
-    w.dirty = true;
-  }, [props.panelWidth]);
 
   return <div ref={host} className="gl" />;
 });

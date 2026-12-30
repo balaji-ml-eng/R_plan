@@ -1,4 +1,4 @@
-# TerraPlot
+# Aakar
 
 Give it the survey files of one piece of land. It levels the ground, then draws roads, plots, park and amenity, places the site services, and shows the result as a 2D layout sheet and a 3D view.
 
@@ -34,6 +34,7 @@ These are planning positions for budgeting and discussion, not engineering desig
 |---|---|
 | Boundary | KML or GeoJSON in latitude/longitude. Required. |
 | Ground | DTM GeoTIFF with "dtm" or "dem" in the name, or LAZ/LAS |
+| Coordinate system | A LAZ/LAS file without one needs its EPSG code, typed in the box that appears |
 | Surface | DSM GeoTIFF with "dsm" in the name. Optional. |
 
 Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.

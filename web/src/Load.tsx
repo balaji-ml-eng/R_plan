@@ -12,9 +12,12 @@ function role(name: string) {
   return null;
 }
 
-interface Props { files: File[]; setFiles: (f: File[]) => void; progress: Progress; error: string; onCreate: () => void; onSample: () => void }
+interface Props {
+  files: File[]; setFiles: (f: File[]) => void; epsg: string; setEpsg: (v: string) => void;
+  progress: Progress; error: string; onCreate: () => void; onSample: () => void;
+}
 
-export default function Load({ files, setFiles, progress, error, onCreate, onSample }: Props) {
+export default function Load({ files, setFiles, epsg, setEpsg, progress, error, onCreate, onSample }: Props) {
   const [over, setOver] = useState(false);
   const roles: (string | null)[] = files.map((f) => role(f.name));
   const has = (r: string) => roles.includes(r);
@@ -50,6 +53,9 @@ export default function Load({ files, setFiles, progress, error, onCreate, onSam
         ))}
       </ul>}
       {roles.some((r) => !r) && <p className="note">Put “dtm” or “dsm” in a GeoTIFF file name. Ortho images are not supported yet.</p>}
+      {has("Point cloud") && <label className="epsg">Coordinate system of the point cloud (EPSG)
+        <input inputMode="numeric" value={epsg} onChange={(e) => setEpsg(e.target.value.replace(/\D/g, ""))} placeholder="only if the file has none" />
+      </label>}
       {busy && <ol className="progress">{steps.map((s, i) => <li key={s} className={i < at ? "done" : i === at ? "now" : ""}>{s}</li>)}</ol>}
       {error && <p className="error">{error}</p>}
       <div className="row">
