@@ -3,16 +3,17 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { makeField, sample, type Field } from "./field";
 import { fmt } from "./draw";
-import { frameOf, groundTexture, label, planTexture } from "./textures";
+import { BAND, CUT_BANDS, FILL_BANDS, frameOf, groundTexture, label, levelTexture, planTexture, spotPoints } from "./textures";
 import { INK } from "./themes";
 import { inside } from "./design";
 import { buildModel } from "./model";
+import { surroundings, treeModels } from "./surroundings";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Earthwork, Option, Plot, Pt, Site } from "./types";
 
 export const STAGES = ["Survey", "Cleared", "Levelled", "Layout", "Built"];
 
-export interface Layers { numbers: boolean; houses: boolean; contours: boolean; cutfill: boolean; dimensions: boolean }
+export interface Layers { numbers: boolean; houses: boolean; contours: boolean; cutfill: boolean; dimensions: boolean; around: boolean }
 export interface Cursor { x: number; y: number; z: number; plot: Plot | null }
 export interface SceneHandle { zoom(k: number): void; home(): void; top(): void }
 interface Props {
@@ -29,30 +30,14 @@ interface Model {
   field: Field;
 }
 
-/** The colour of the aerial photo at a point on the land. */
-function photoColours(site: Site, photo: HTMLImageElement | null) {
-  const p = site.photo;
-  if (!p || !photo) return null;
-  const c = document.createElement("canvas");
-  c.width = photo.width;
-  c.height = photo.height;
-  const ctx = c.getContext("2d")!;
-  ctx.drawImage(photo, 0, 0);
-  const { data } = ctx.getImageData(0, 0, c.width, c.height);
-  return (x: number, y: number, out: THREE.Color) => {
-    const i = Math.min(c.width - 1, Math.max(0, Math.floor(((x - p.x0) / (p.x1 - p.x0)) * c.width)));
-    const j = Math.min(c.height - 1, Math.max(0, Math.floor(((p.y1 - y) / (p.y1 - p.y0)) * c.height)));
-    const k = (j * c.width + i) * 4;
-    return out.setRGB(data[k] / 255, data[k + 1] / 255, data[k + 2] / 255, THREE.SRGBColorSpace);
-  };
-}
-
-function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number, photo: HTMLImageElement | null): Model {
+function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number, photo: HTMLImageElement | null, aroundPhoto: HTMLImageElement | null): Model {
   const f = makeField(site, earth);
   const fr = frameOf(f);
   const group = new THREE.Group();
   const cx = fr.x + fr.w / 2, cy = fr.y + fr.h / 2;
-  const base = f.low - Math.max(2.5, fr.w * 0.035);
+  const shownAround = layers.around ? site.around : null;
+  const nearby = shownAround?.ground.flat().reduce<number>((low, v) => (v === null ? low : Math.min(low, v)), f.low) ?? f.low;
+  const base = Math.min(f.low, nearby) - Math.max(2.5, fr.w * 0.035);
   const up = (z: number) => (z - base) * stretch;
   const at = (x: number, y: number, z: number) => new THREE.Vector3(x - cx, up(z), cy - y);
 
@@ -73,6 +58,8 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
   const cutfill = layers.cutfill && earth ? drape(groundTexture(f, site, "cutfill", false, depth), { polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false }) : null;
   const plan = option ? drape(planTexture(f, site, option), { polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }) : null;
 
+  const drawing = earth ? drape(levelTexture(f, site, earth), { polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false }) : null;
+
   // Cut-away soil block under the land.
   const ring: Pt[] = [];
   for (let i = 0; i + 1 < site.boundary.length; i++) {
@@ -81,15 +68,17 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     for (let k = 0; k < n; k++) ring.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   }
   ring.push(ring[0]);
+  // Five rows: three of natural soil up to the old ground, then two for the filled soil above it.
   const wall = new THREE.BufferGeometry();
-  const wallPos = new THREE.BufferAttribute(new Float32Array(ring.length * 9), 3);
-  const wallCol = new Float32Array(ring.length * 9);
+  const wallPos = new THREE.BufferAttribute(new Float32Array(ring.length * 15), 3);
+  const wallCol = new Float32Array(ring.length * 15);
   const index: number[] = [];
   const shades = INK.base.map((c) => new THREE.Color(c));
-  ring.forEach((_, n) => shades.forEach((c, row) => c.toArray(wallCol, (n * 3 + row) * 3)));
+  const filled = new THREE.Color(FILL_BANDS[3]);
+  ring.forEach((_, n) => [...shades, filled, filled].forEach((c, row) => c.toArray(wallCol, (n * 5 + row) * 3)));
   for (let n = 0; n + 1 < ring.length; n++)
-    for (let row = 0; row < 2; row++) {
-      const a = n * 3 + row, b = a + 3;
+    for (let row = 0; row < 4; row++) {
+      const a = n * 5 + row, b = a + 5;
       index.push(a, b, a + 1, b, b + 1, a + 1);
     }
   wall.setAttribute("position", wallPos);
@@ -102,27 +91,48 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
   rim.frustumCulled = false;
   group.add(walls, rim);
 
+  // The old ground line on the cut face: above the surface where soil is removed, inside the fill where it is added.
+  const outward = ring.map(([x, y], n) => {
+    const [ax, ay] = ring[(n + ring.length - 2) % (ring.length - 1)], [bx, by] = ring[(n + 1) % (ring.length - 1)];
+    const L = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = -(by - ay) / L, ny = (bx - ax) / L;
+    const side = inside(site.boundary, x + nx * 0.5, y + ny * 0.5) ? -0.2 : 0.2;
+    return [x + nx * side, y + ny * side] as Pt;
+  });
+  const before = new THREE.Line(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(ring.length * 3), 3)),
+    new THREE.LineDashedMaterial({ color: "#2a1d10", dashSize: 1.4, gapSize: 0.9 }));
+  before.frustumCulled = false;
+  group.add(before);
+
+  const around = shownAround ? surroundings(site, aroundPhoto, cx, cy, up) : null;
+  // Where our land is cut below the neighbours, the soil face left standing on their side.
+  const face = new THREE.BufferGeometry();
+  const facePos = new THREE.BufferAttribute(new Float32Array(ring.length * 6), 3);
+  const faceIndex: number[] = [];
+  for (let n = 0; n + 1 < ring.length; n++) faceIndex.push(n * 2, n * 2 + 2, n * 2 + 1, n * 2 + 2, n * 2 + 3, n * 2 + 1);
+  face.setAttribute("position", facePos);
+  face.setIndex(faceIndex);
+  if (around) {
+    const cutFace = new THREE.Mesh(face, new THREE.MeshLambertMaterial({ color: CUT_BANDS[3], side: THREE.DoubleSide }));
+    cutFace.frustumCulled = false;
+    group.add(around.group, cutFace);
+  }
+
   // Existing trees and structures from the surface model; they sink away when the land is cleared.
   const standing = new THREE.Group();
   if (site.terrain?.objects) {
-    const cells: [number, number, number][] = [];
+    // One tree for the tallest point in each small patch that stands above the ground.
+    const found: [number, number, number, number][] = [];
     for (let j = 0; j < f.rows; j++)
       for (let i = 0; i < f.cols; i++) {
         const h = f.objects[j * f.cols + i], x = f.x0 + i * f.step, y = f.y0 + j * f.step;
-        if (h > 0.6 && inside(site.boundary, x, y)) cells.push([x, y, h]);
+        if (h > 0.6 && inside(site.boundary, x, y)) found.push([x, y, h, 1]);
       }
-    const blocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: "#ffffff", flatShading: true }), cells.length);
-    const colourAt = photoColours(site, photo);
-    const m = new THREE.Matrix4(), colour = new THREE.Color();
-    cells.forEach(([x, y, h], n) => {
-      const g = sample(f, f.ground, x, y);
-      // Real heights: only the ground is exaggerated, or trees turn into spikes.
-      m.makeScale(f.step * 2.4, h, f.step * 2.4).setPosition(at(x, y, g).add(new THREE.Vector3(0, h / 2, 0)));
-      blocks.setMatrixAt(n, m);
-      blocks.setColorAt(n, colourAt?.(x, y, colour) ?? colour.set("#5f7d3e"));
-    });
-    blocks.castShadow = true;
-    standing.add(blocks);
+    const trees: typeof found = [];
+    for (const t of found.sort((a, b) => b[2] - a[2]))
+      if (trees.every(([x, y]) => (t[0] - x) ** 2 + (t[1] - y) ** 2 > 7)) trees.push(t);
+    // Real heights: only the ground is exaggerated, or trees turn into spikes.
+    standing.add(treeModels(trees, (x, y) => up(sample(f, f.ground, x, y)), cx, cy));
   }
   group.add(standing);
 
@@ -156,6 +166,59 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     }
   group.add(notes);
 
+  // The public road beside the land at its own level, and where rain water leaves.
+  const flow = new THREE.Group();
+  if (earth) {
+    const [a, b] = site.edges[earth.road_edge];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let nx = -(b[1] - a[1]) / length, ny = (b[0] - a[0]) / length;
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    if (inside(site.boundary, mx + nx, my + ny)) [nx, ny] = [-nx, -ny];
+    const wide = 7, height = Math.max(0.1, up(earth.road_level_m));
+    const side = new THREE.MeshLambertMaterial({ color: INK.base[1] }), top = new THREE.MeshLambertMaterial({ color: "#55585c" });
+    // With the real neighbourhood shown, its own road is in the photo, so no road block is drawn.
+    const road = new THREE.Mesh(new THREE.BoxGeometry(length * 1.3, height, wide), [side, side, top, side, side, side]);
+    road.position.set(mx + nx * (wide / 2 + 0.6) - cx, height / 2, cy - (my + ny * (wide / 2 + 0.6)));
+    road.rotation.y = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    road.receiveShadow = true;
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 0.22), new THREE.MeshBasicMaterial({ color: "#e8d27a" }));
+    if (!around) flow.add(road);
+    for (let d = -length * 0.62; d < length * 0.62; d += 5) {
+      const mark = dash.clone();
+      mark.position.set(road.position.x + Math.cos(road.rotation.y) * d, height + 0.04, road.position.z - Math.sin(road.rotation.y) * d);
+      mark.rotation.y = road.rotation.y;
+      if (!around) flow.add(mark);
+    }
+    const name = label(`Public road  ${fmt(earth.road_level_m, 2)} m`, edgeSize * 0.95, "#ffffff", "#2b302c");
+    const there = around?.height(mx + nx * 6, my + ny * 6);
+    name.position.set(road.position.x, (there == null ? height : up(there)) + edgeSize * 0.9, road.position.z);
+    flow.add(name);
+    // Set along its side, so it does not cover the road's name.
+    const [p, q] = site.edges[earth.outlet.edge];
+    const ox = earth.outlet.x + (q[0] - p[0]) * 0.34, oy = earth.outlet.y + (q[1] - p[1]) * 0.34;
+    const out = label(`Rain water out  ${fmt(earth.outlet_m, 2)} m`, edgeSize * 0.95, "#ffffff", "#0c3e78");
+    out.position.copy(at(ox, oy, level(ox, oy)));
+    out.position.y += edgeSize * 1.5;
+    flow.add(out);
+    // Where rain from the neighbouring land comes in.
+    for (const [x, y] of earth.water?.entries ?? []) {
+      const tag = label("Water from outside", edgeSize * 0.8, "#ffffff", "#a4561c");
+      tag.position.copy(at(x, y, level(x, y)));
+      tag.position.y += edgeSize * 2.6;
+      flow.add(tag, new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), tag.position.clone(), edgeSize * 2.4, "#a4561c", edgeSize * 0.7, edgeSize * 0.5));
+    }
+    // Spot heights stay upright, so they read from any angle.
+    for (const [x, y] of spotPoints(f)) {
+      if (!inside(site.boundary, x, y)) continue;
+      const d = level(x, y) - sample(f, f.ground, x, y);
+      const spot = label(`${d >= 0 ? "+" : "\u2212"}${Math.abs(d).toFixed(1)}`, edgeSize * 0.72, "#1c2721", "rgba(255,255,255,0.9)");
+      spot.position.copy(at(x, y, level(x, y)));
+      spot.position.y += edgeSize * 0.55;
+      flow.add(spot);
+    }
+  }
+  group.add(flow);
+
   const apply = ([clear, flat, shown, rise]: number[]) => {
     const height = (x: number, y: number) => sample(f, f.ground, x, y) * (1 - flat) + sample(f, f.finished, x, y) * flat;
     for (let row = 0; row < f.rows; row++)
@@ -166,11 +229,19 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     position.needsUpdate = true;
     geometry.computeVertexNormals();
     const rimPos = rim.geometry.attributes.position as THREE.BufferAttribute;
+    const oldPos = before.geometry.attributes.position as THREE.BufferAttribute;
     ring.forEach(([x, y], n) => {
-      const top = up(height(x, y));
-      [0, top * 0.45, top].forEach((h, row) => wallPos.setXYZ(n * 3 + row, x - cx, h, cy - y));
+      const top = up(height(x, y)), old = up(sample(f, f.ground, x, y)), natural = Math.min(top, old);
+      [0, natural * 0.6, natural, natural, top].forEach((h, row) => wallPos.setXYZ(n * 5 + row, x - cx, h, cy - y));
       rimPos.setXYZ(n, x - cx, top + 0.12, cy - y);
+      oldPos.setXYZ(n, outward[n][0] - cx, old, cy - outward[n][1]);
+      facePos.setXYZ(n * 2, x - cx, top, cy - y);
+      facePos.setXYZ(n * 2 + 1, x - cx, Math.max(top, old), cy - y);
     });
+    oldPos.needsUpdate = facePos.needsUpdate = true;
+    face.computeVertexNormals();
+    before.computeLineDistances();
+    before.visible = flat > 0.05 && rise < 0.5;
     wallPos.needsUpdate = rimPos.needsUpdate = true;
     wall.computeVertexNormals();
     const fade = (m: THREE.Mesh | null, value: number) => {
@@ -185,6 +256,8 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     standing.scale.y = 1;
     standing.visible = clear < 0.98;
     standing.position.y = -clear * 6 * stretch;
+    fade(drawing, flat * (1 - shown));
+    flow.visible = flat > 0.9 && shown < 0.5;
     built.visible = rise > 0.01;
     // Rise from the finished ground, not from the bottom of the soil block.
     built.scale.y = Math.max(0.01, rise);
@@ -211,7 +284,9 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
     if (!w) return;
     const s = w.size;
     w.controls.target.set(0, s * 0.02, 0);
-    w.camera.position.set(topDown ? 0 : -s * 0.6, topDown ? s * 2.35 : s * 1.25, topDown ? 0.01 : s * 1.5);
+    // Look down a little more steeply when neighbours stand around the land, so they do not hide it.
+    const high = latest.current.site.around ? 1.5 : 1.25;
+    w.camera.position.set(topDown ? 0 : -s * 0.6, topDown ? s * 2.35 : s * high, topDown ? 0.01 : s * 1.4);
     w.controls.update();
     w.dirty = true;
   };
@@ -328,9 +403,19 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
     return () => { image.onload = null; };
   }, [site]);
 
+  const [aroundPhoto, setAroundPhoto] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    setAroundPhoto(null);
+    if (!site.around?.photo) return;
+    const image = new Image();
+    image.onload = () => setAroundPhoto(image);
+    image.src = site.around.photo.url;
+    return () => { image.onload = null; };
+  }, [site]);
+
   useEffect(() => {
     const w = world.current!;
-    const model = build(site, earth, option, layers, stretch, photo);
+    const model = build(site, earth, option, layers, stretch, photo, aroundPhoto);
     w.model = model;
     w.scene.background = new THREE.Color(INK.sky);
     w.scene.add(model.group);
@@ -353,19 +438,36 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
       model.group.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();
-        const material = mesh.material as THREE.MeshStandardMaterial | undefined;
         if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
-        material?.map?.dispose();
-        material?.dispose();
+        for (const material of [mesh.material ?? []].flat() as THREE.MeshStandardMaterial[]) {
+          material.map?.dispose();
+          material.dispose();
+        }
       });
       floor.geometry.dispose();
       floor.material.dispose();
     };
-  }, [site, earth, option, layers, stretch, props.theme, photo]);
+  }, [site, earth, option, layers, stretch, props.theme, photo, aroundPhoto]);
 
   useEffect(() => { if (world.current) world.current.dirty = true; }, [stage]);
 
-  return <div ref={host} className="gl" />;
+  const bands = earth ? Math.min(FILL_BANDS.length, Math.max(1, Math.ceil(earth.max_depth_m / BAND))) : 0;
+  return (
+    <>
+      <div ref={host} className="gl" />
+      {earth && stage === 2 && (
+        <div className="legend">
+          {([["Soil added", FILL_BANDS, earth.fill_m3], ["Soil removed", CUT_BANDS, earth.cut_m3]] as const).filter(([, , v]) => v > 0).map(([name, colours, volume]) => (
+            <div key={name}>
+              <b>{name}<span>{fmt(volume)} m³</span></b>
+              <p>{colours.slice(0, bands).map((c, i) => <i key={c} style={{ background: c }}><em>{fmt(i * BAND, 1)}</em></i>)}<u>m</u></p>
+            </div>
+          ))}
+          <small>Spot heights: + soil added, − removed. Dashed line: ground before levelling.</small>
+        </div>
+      )}
+    </>
+  );
 });
 
 export default Scene3D;

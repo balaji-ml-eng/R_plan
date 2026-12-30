@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { sample, type Field } from "./field";
 import { INK } from "./themes";
 import { centre, houseOf } from "./design";
-import type { Option, Pt, Rings, Site } from "./types";
+import type { Earthwork, Option, Pt, Rings, Site } from "./types";
 
 interface Frame { x: number; y: number; w: number; h: number; k: number }
 
@@ -106,6 +106,78 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
       ctx.stroke();
     }
   }
+  return toTexture(c);
+}
+
+/** Fill and cut colours of the levelling drawing, light to strong, one band per half metre. */
+export const FILL_BANDS = ["#d6e3ee", "#b4cce3", "#8fb2d6", "#6a96c6", "#4a7ab1", "#345f94"];
+export const CUT_BANDS = ["#f1ddd3", "#e6bcaa", "#d99780", "#c8745c", "#b05642", "#8f3d30"];
+export const BAND = 0.5;
+
+const spacingOf = (fr: Frame) => Math.max(1, Math.ceil(Math.max(fr.w, fr.h) / 120)) * 10;
+
+/** Points of the level grid. */
+export function spotPoints(f: Field): Pt[] {
+  const fr = frameOf(f), grid = spacingOf(fr), out: Pt[] = [];
+  for (let x = Math.ceil(fr.x / grid) * grid; x < fr.x + fr.w; x += grid)
+    for (let y = Math.ceil(fr.y / grid) * grid; y < fr.y + fr.h; y += grid) out.push([x, y]);
+  return out;
+}
+
+/** The levelled ground drawn as an engineer sets it out: depth bands, level grid, spot heights and water flow. */
+export function levelTexture(f: Field, site: Site, earth: Earthwork) {
+  const fr = frameOf(f);
+  const { c, ctx, X, Y, trace } = surface(fr, site.boundary);
+  const change = (x: number, y: number) => sample(f, f.finished, x, y) - sample(f, f.ground, x, y);
+  const image = document.createElement("canvas");
+  image.width = image.height = 384;
+  const small = image.getContext("2d")!;
+  const data = small.createImageData(384, 384);
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const fills = FILL_BANDS.map(rgb), cuts = CUT_BANDS.map(rgb);
+  for (let j = 0; j < 384; j++)
+    for (let i = 0; i < 384; i++) {
+      const d = change(fr.x + ((i + 0.5) / 384) * fr.w, fr.y + fr.h - ((j + 0.5) / 384) * fr.h);
+      const bands = d >= 0 ? fills : cuts;
+      const [r, g, b] = bands[Math.min(bands.length - 1, Math.floor(Math.abs(d) / BAND))];
+      data.data.set([r, g, b, 255], (j * 384 + i) * 4);
+    }
+  small.putImageData(data, 0, 0);
+  ctx.drawImage(image, 0, 0, c.width, c.height);
+
+  const k = fr.k;
+  const grid = spacingOf(fr);
+  ctx.strokeStyle = "rgba(30,40,35,0.30)";
+  ctx.lineWidth = 0.06 * k;
+  for (let x = Math.ceil(fr.x / grid) * grid; x < fr.x + fr.w; x += grid) { ctx.beginPath(); ctx.moveTo(X(x), 0); ctx.lineTo(X(x), c.height); ctx.stroke(); }
+  for (let y = Math.ceil(fr.y / grid) * grid; y < fr.y + fr.h; y += grid) { ctx.beginPath(); ctx.moveTo(0, Y(y)); ctx.lineTo(c.width, Y(y)); ctx.stroke(); }
+
+  // Rain water direction, as flat chevrons between the grid points.
+  ctx.strokeStyle = "rgba(12,62,120,0.75)";
+  ctx.lineWidth = 0.22 * k;
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const [x, y, dx, dy] of earth.arrows) {
+    const to = (a: number, b: number): Pt => [X(x + dx * a - dy * b), Y(y + dy * a + dx * b)];
+    ctx.beginPath();
+    for (const [i, [a, b]] of ([[-1.4, 0], [1.4, 0]] as Pt[]).entries()) ctx[i ? "lineTo" : "moveTo"](...to(a, b));
+    ctx.moveTo(...to(0.4, 0.75));
+    ctx.lineTo(...to(1.4, 0));
+    ctx.lineTo(...to(0.4, -0.75));
+    ctx.stroke();
+  }
+
+  // Grid points where the spot heights stand.
+  ctx.fillStyle = "#1c2721";
+  for (const [x, y] of spotPoints(f)) {
+    ctx.beginPath();
+    ctx.arc(X(x), Y(y), 0.32 * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  trace([site.boundary]);
+  ctx.strokeStyle = "#1c2721";
+  ctx.lineWidth = 0.7 * k;
+  ctx.stroke();
   return toTexture(c);
 }
 

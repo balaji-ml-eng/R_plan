@@ -12,10 +12,13 @@ from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
 from shapely.geometry.polygon import orient
 
-from . import files, grading, layout, services
+from . import files, grading, layout, services, checks, neighbourhood
+from .surroundings import Around
 
 DEFAULTS = {"plot_size": "30x40", "road_width": 9.0, "park_pct": 10.0, "amenity_pct": 5.0,
-            "edge_gap": 1.0, "slope_pct": 0.5, "max_depth": 2.0, "bulking": 1.15, "road_edge": None}
+            "edge_gap": 1.0, "slope_pct": 0.5, "max_depth": 2.0, "bulking": 1.15, "road_edge": None,
+            "topsoil_m": 0.15, "above_road": 0.15, "road_level": None, "flood_level": None,
+            "rain_mm": 50.0, "level_choice": "road"}
 
 
 @dataclass
@@ -34,6 +37,8 @@ class Site:
     notes: list[str]
     cache: dict = field(default_factory=dict)
     photo: dict | None = None
+    around: Around | None = None
+    view: dict | None = None
 
 
 def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | None = None,
@@ -62,6 +67,9 @@ def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | No
     notes: list[str] = []
     sources = [boundary.name]
     ground = surface = None
+    for path in (dtm, dsm, ortho):
+        if path and not files.has_crs(path):
+            notes.append(f"{path.name} has no coordinate system. It was read as UTM metres for this location.")
     if laz:
         ground, surface, laz_notes = files.read_point_cloud(laz, grid, origin, utm, inside, epsg)
         notes += laz_notes
@@ -78,7 +86,21 @@ def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | No
         sources.append(ortho.name)
     if ground is None:
         notes.append("No DTM or LAZ was given, so levelling was skipped. Only the layout is shown.")
-    return Site(name, polygon, origin, utm, edges, default_edge, grid, inside, ground, surface, sources, notes, photo=photo)
+    # The land outside the boundary comes from the same files: the DTM and DSM, or else the point cloud.
+    ground_at = surface_at = None
+    if laz and not (dtm and dsm):
+        ground_at, surface_at = files.cloud_samplers(laz, polygon, origin, utm, epsg)
+    if dtm:
+        ground_at = files.raster_sampler(dtm, origin, utm)
+    if dsm:
+        surface_at = files.raster_sampler(dsm, origin, utm)
+    around = files.read_around(ground_at, polygon) if ground_at else None
+    if ground is not None and around is None:
+        notes.append("The terrain data stops at the boundary, so rain and levels from the neighbouring land were not "
+                     "checked. Ask the surveyor for terrain data reaching 100 m or more beyond it.")
+    return Site(name, polygon, origin, utm, edges, default_edge, grid, inside, ground, surface, sources, notes,
+                photo=photo, around=around,
+                view=neighbourhood.read(ground_at, surface_at, ortho, polygon, origin, utm) if ground_at else None)
 
 
 def _sample_grid(site: Site, values: np.ndarray, columns: int = 120) -> list:
@@ -109,6 +131,7 @@ def describe(site: Site) -> dict:
         "notes": site.notes,
         "terrain": None,
         "photo": site.photo,
+        "around": site.view,
     }
     if site.ground is not None:
         z = site.ground[site.inside]
@@ -133,9 +156,15 @@ def _clean(settings: dict) -> dict:
     if s["plot_size"] not in layout.PLOT_SIZES:
         raise files.InputError("Unknown plot size.")
     limits = {"road_width": (6, 24), "park_pct": (0, 30), "amenity_pct": (0, 20), "edge_gap": (0, 6),
-              "slope_pct": (0, 3), "max_depth": (0.5, 6), "bulking": (1, 1.5)}
+              "slope_pct": (0, 3), "max_depth": (0.5, 6), "bulking": (1, 1.5),
+              "topsoil_m": (0, 0.5), "above_road": (0, 1.5), "rain_mm": (10, 200)}
     for key, (lo, hi) in limits.items():
         s[key] = min(hi, max(lo, float(s[key])))
+    for key in ("road_level", "flood_level"):
+        if s[key] is not None:
+            s[key] = float(s[key])
+    if s["level_choice"] not in grading.CHOICES:
+        raise files.InputError("Unknown levelling choice.")
     return s
 
 
@@ -176,9 +205,17 @@ def plan(site: Site, settings: dict) -> dict:
     edge = site.edges[int(edge_id) % len(site.edges)]
     earth = None
     if site.ground is not None:
-        earth = grading.level_land(site.grid, site.ground, site.inside, site.polygon, edge,
-                                   s["slope_pct"], s["max_depth"], s["bulking"])
+        ground_settings = {k: s[k] for k in ("slope_pct", "max_depth", "bulking", "topsoil_m", "above_road",
+                                             "road_level", "flood_level", "rain_mm")}
+        # Routing rain over the neighbouring land takes a few seconds, so each set of ground rules is worked out once.
+        key = ("earth", int(edge_id) % len(site.edges), s["level_choice"], tuple(ground_settings.values()))
+        if key not in site.cache:
+            site.cache[key] = grading.level_land(
+                site.grid, site.ground, site.inside, site.polygon, site.edges, key[1],
+                choice=s["level_choice"], around=site.around, **ground_settings)
+        earth = dict(site.cache[key])
         design = earth.pop("design")
+        earth["checks"] = checks.run(site, earth, design, key[1])
         earth["finished"] = _sample_grid(site, np.where(site.inside, design, np.nan))
     key = json.dumps({**s, "road_edge": edge_id}, sort_keys=True)
     if key not in site.cache:
@@ -193,11 +230,12 @@ def plan(site: Site, settings: dict) -> dict:
         o["gap"] = s["edge_gap"]
         o["services"] = services.design(site.polygon, edge, o, height)
     message = None
+    levels = None if earth is None else (design, s["topsoil_m"])
     if not options:
         message = ("No layout passes every check. Try a smaller plot size, a narrower road, "
                    "a lower park or amenity share, or another side for the public road.")
     return {"settings": {**s, "road_edge": edge_id}, "earthwork": earth, "message": message,
-            "options": [_option_json(o) for o in options], "_raw": options}
+            "options": [_option_json(o) for o in options], "_raw": options, "_levels": levels}
 
 
 def _rings(geom) -> list:
@@ -235,6 +273,17 @@ def _services_json(s: dict) -> dict:
         "utilities": [{**{k: u[k] for k in ("kind", "name", "w", "d", "x", "y", "angle")},
                        "rings": _rings(u["shape"])[0]} for u in s["utilities"]],
     }
+
+
+def export_levels(site: Site, levels: tuple[np.ndarray, float], spacing: float) -> str:
+    """Cut and fill sheet as CSV, with UTM coordinates for setting out."""
+    design, topsoil = levels
+    lines = ["point,easting_m,northing_m,ground_level_m,after_topsoil_m,finished_level_m,cut_m,fill_m"]
+    ox, oy = site.origin
+    for n, r in enumerate(grading.level_sheet(site.grid, site.ground, design, site.inside, spacing, topsoil), 1):
+        lines.append(f"P{n},{r['x'] + ox:.3f},{r['y'] + oy:.3f},{r['ground']:.3f},{r['stripped']:.3f},{r['finished']:.3f},"
+                     f"{r['cut']:.3f},{r['fill']:.3f}")
+    return "\r\n".join(lines) + "\r\n"
 
 
 def export_geojson(site: Site, option: dict) -> dict:

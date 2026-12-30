@@ -7,7 +7,11 @@ import numpy as np
 from shapely.geometry import LineString, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from planner import assistant, files, layout, project, sample  # noqa: E402
+import laspy
+import rasterio
+from rasterio.transform import from_origin
+
+from planner import assistant, files, grading, layout, project, sample, surroundings  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -71,10 +75,27 @@ class SurveyTests(unittest.TestCase):
         c = project.load_site("c", kml, laz=self.dir / "bare.las", epsg=3857)
         self.assertLess(abs(c.ground[c.inside] - b.ground[b.inside]).mean(), 0.2)
 
-        e = project.plan(a, {})["earthwork"]
-        self.assertLess(abs(e["spare_m3"]), 5)
+        e = project.plan(a, {"level_choice": "balanced"})["earthwork"]
+        self.assertLess(e["spare_m3"] + e["buy_m3"], 5)
         self.assertLessEqual(e["max_depth_m"], 2.0)
         self.assertGreater(e["cut_m3"], 0)
+
+        # A level fixed from the road keeps every part of the land above it, at the cost of soil.
+        road = e["road_level_m"] + 0.6
+        high = project.plan(a, {"road_level": road, "flood_level": road})["earthwork"]
+        levels = project.plan(a, {"road_level": road, "flood_level": road})["_levels"]
+        design = levels[0]
+        self.assertGreaterEqual(design[a.inside].min(), road + grading.FREEBOARD - 0.01)
+        self.assertTrue(high["safe"] and high["buy_m3"] > 0)
+        self.assertEqual([c["id"] for c in high["choices"]], ["road", "balanced", "low_side"])
+        self.assertFalse(next(c for c in high["choices"] if c["id"] == "balanced")["safe"])
+        self.assertAlmostEqual(high["topsoil_m3"], 0.15 * a.polygon.area, delta=0.05 * a.polygon.area)
+
+        sheet = project.export_levels(a, levels, 5).strip().splitlines()
+        self.assertGreater(len(sheet), 100)
+        cells = sheet[1].split(",")
+        self.assertAlmostEqual(float(cells[5]) - float(cells[4]), float(cells[7]) - float(cells[6]), places=2)
+        self.assertLessEqual(grading._drain(4000, 50, 0.5)["width_m"], grading._drain(40000, 80, 0.5)["width_m"])
 
         # Services sit on the site, clear of plots and roads, and go into the drawing.
         result = project.plan(a, {})
@@ -118,6 +139,81 @@ class CommandTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(assistant.check(assistant.rules(text, context), context)[0], expected)
         self.assertEqual(assistant.check(assistant.rules("remove plot 40", context), context)[0], [])
+
+
+    def test_neighbouring_land(self):
+        # Ground rising to the east: rain comes in from that side until our land stands above it.
+        X, Y = np.meshgrid(np.arange(-60, 101.0, 2), np.arange(-60, 101.0, 2))
+        inside = (X >= 0) & (X <= 40) & (Y >= 0) & (Y <= 40)
+        around = surroundings.Around(2.0, X, Y, 100 + 0.02 * X, inside)
+        flat = surroundings.inflow(around, around.ground)
+        self.assertGreater(flat["area_sqm"], 1500)
+        self.assertGreater(np.median(flat["x"]), 30)
+        raised = surroundings.inflow(around, np.where(inside, 110.0, around.ground))
+        self.assertEqual(raised["area_sqm"], 0)
+
+    def test_photo_and_neighbourhood(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            sample.write(d)
+            # A wider terrain and photo, with a flat-roofed block beside the land.
+            x0, y0 = sample.E0 - 60, sample.N0 + 130
+            z = np.full((380, 380), 900.0, dtype="float32")
+            top = z.copy()
+            top[260:280, 10:40] += 4.0
+            photo = np.full((3, 380, 380), 170, dtype="uint8")
+            common = dict(driver="GTiff", height=380, width=380, crs=sample.UTM.to_wkt(), transform=from_origin(x0, y0, 0.5, 0.5))
+            for name, data in (("dtm.tif", z), ("dsm.tif", top)):
+                with rasterio.open(d / name, "w", count=1, dtype="float32", **common) as out:
+                    out.write(data, 1)
+            with rasterio.open(d / "ortho.tif", "w", count=3, dtype="uint8", **common) as out:
+                out.write(photo)
+            site = project.load_site("s", d / "boundary.kml", dtm=d / "dtm.tif", dsm=d / "dsm.tif", ortho=d / "ortho.tif")
+        view = project.describe(site)["around"]
+        self.assertTrue(view["photo"]["url"].startswith("data:image/jpeg"))
+        self.assertEqual(len(view["buildings"]), 1)
+        self.assertAlmostEqual(view["buildings"][0]["h"], 4.0, delta=0.2)
+
+    def test_point_cloud_alone_sees_outside(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            sample.write(d)
+            x, y = np.meshgrid(np.arange(-60, 120.0, 1.0), np.arange(-60, 120.0, 1.0))
+            header = laspy.LasHeader(point_format=6, version="1.4")
+            header.offsets, header.scales = [sample.E0, sample.N0, 0], [0.001] * 3
+            header.add_crs(sample.UTM)
+            cloud = laspy.LasData(header)
+            cloud.x, cloud.y, cloud.z = x.ravel() + sample.E0, y.ravel() + sample.N0, 900 + 0.02 * x.ravel()
+            cloud.classification = np.full(x.size, 2, dtype=np.uint8)
+            cloud.write(d / "wide.laz")
+            site = project.load_site("s", d / "boundary.kml", laz=d / "wide.laz")
+        self.assertIsNotNone(site.around)
+        self.assertIsNotNone(site.view)
+        earth = project.plan(site, {})["earthwork"]
+        self.assertIsNotNone(earth["around"])
+
+    def test_local_coordinates_are_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            sample.write(d)
+            with rasterio.open(d / "dsm.tif") as src:
+                data, profile = src.read(), src.profile
+            profile.update(crs='LOCAL_CS["unnamed",UNIT["metre",1]]')
+            with rasterio.open(d / "local.tif", "w", **profile) as out:
+                out.write(data)
+            site = project.load_site("s", d / "boundary.kml", dtm=d / "dtm.tif", dsm=d / "local.tif")
+        self.assertTrue(any("no coordinate system" in n for n in site.notes))
+
+    def test_site_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = Path(folder)
+            sample.write(d)
+            site = project.load_site("s", d / "boundary.kml", dtm=d / "dtm.tif", dsm=d / "dsm.tif")
+            items = project.plan(site, {})["earthwork"]["checks"]
+        titles = [c["title"] for c in items]
+        self.assertIn("Sewer by gravity", titles)
+        self.assertIn("Soil strength", titles)
+        self.assertTrue(all(c["status"] in ("ok", "act", "unknown") and c["text"] for c in items))
 
 
 if __name__ == "__main__":

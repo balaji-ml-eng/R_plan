@@ -6,16 +6,22 @@ import { INK, fmt, pathOf } from "./draw";
 import PlanView from "./PlanView";
 import Scene3D, { STAGES, type Cursor, type Layers, type SceneHandle } from "./Scene3D";
 import { setTheme, THEMES } from "./themes";
-import type { Option, Plan, Settings, Site } from "./types";
+import Levels, { earthCost } from "./Levels";
+import type { Earthwork, Option, Plan, Settings, Site } from "./types";
 
 const START: Settings = {
   plot_size: "30x40", road_width: 9, park_pct: 10, amenity_pct: 5, edge_gap: 1,
   slope_pct: 0.5, max_depth: 2, bulking: 1.15, road_edge: null,
+  topsoil_m: 0.15, above_road: 0.15, road_level: null, flood_level: null, rain_mm: 50, level_choice: "road",
 };
-const RATES = { sale: "Selling price, ₹ per sq ft", land: "Land cost, ₹ total", road: "Road works, ₹ per m²", cut: "Cutting, ₹ per m³", fill: "Filling, ₹ per m³" };
+/** Settings that change the ground only, so plot changes stay. */
+const GROUND = ["slope_pct", "max_depth", "bulking", "topsoil_m", "above_road", "road_level", "flood_level", "rain_mm", "level_choice"];
+const RATES = { sale: "Selling price, ₹ per sq ft", land: "Land cost, ₹ total", road: "Road works, ₹ per m²", cut: "Cutting, ₹ per m³", fill: "Filling and compacting, ₹ per m³",
+  buy: "Soil bought and brought in, ₹ per m³", cart: "Spare soil carted away, ₹ per m³", topsoil: "Topsoil removal, ₹ per m³", wall: "Retaining wall, ₹ per m² of face",
+  drain: "Rain drain along the edge, ₹ per m" };
 interface Edit { option: string; no: number; to: "park" | "amenity" | "empty" }
 interface Design { settings: Settings; edits: Edit[] }
-type Rates = Partial<Record<keyof typeof RATES, string>>;
+export type Rates = Partial<Record<keyof typeof RATES, string>>;
 type View = "3d" | "plan";
 type Tab = "data" | "design" | "level" | "services";
 type Side = "layouts" | "cost" | "ai";
@@ -66,7 +72,7 @@ export default function App() {
   const [stage, setStage] = useState(Math.min(STAGES.length - 1, Math.max(0, Number(params.get("stage")) || 0)));
   const [playing, setPlaying] = useState(!params.has("stage"));
   const [stretch, setStretch] = useState(2);
-  const [layers, setLayers] = useState<Layers>({ numbers: true, houses: true, contours: true, cutfill: params.has("cutfill"), dimensions: true });
+  const [layers, setLayers] = useState<Layers>({ numbers: true, houses: true, contours: true, cutfill: params.has("cutfill"), dimensions: true, around: true });
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [heading, setHeading] = useState(-23);
   const scene = useRef<SceneHandle>(null);
@@ -89,7 +95,7 @@ export default function App() {
       setChosen(0);
       setPicked(null);
       if (!params.has("stage")) { setStage(0); setPlaying(true); }
-      setDesign((d) => ({ settings: { ...d.settings, road_edge: null }, edits: [] }));
+      setDesign((d) => ({ settings: { ...d.settings, road_edge: null, road_level: null, flood_level: null, level_choice: "road" }, edits: [] }));
       setHistory([]);
       setSite(next);
     } catch (e) {
@@ -139,7 +145,7 @@ export default function App() {
 
   // A new layout rule renumbers the plots, so plot edits are cleared with it.
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    change((d) => ({ settings: { ...d.settings, [key]: value }, edits: ["slope_pct", "max_depth", "bulking"].includes(key) ? d.edits : [] }));
+    change((d) => ({ settings: { ...d.settings, [key]: value }, edits: GROUND.includes(key) ? d.edits : [] }));
   const option = plan?.options[chosen] ?? null;
   const earth = plan?.earthwork ?? null;
   const edge = settings.road_edge ?? site?.default_edge ?? 0;
@@ -268,26 +274,9 @@ export default function App() {
             <p className="hint">In the 2D plan you can also click a side of the land.</p>
           </>}
 
-          {tab === "level" && (earth ? <>
-            <div className="stats">
-              <div><span>Soil to cut</span><b>{fmt(earth.cut_m3)}<i>m³</i></b></div>
-              <div><span>Soil to fill</span><b>{fmt(earth.fill_m3)}<i>m³</i></b></div>
-            </div>
-            <dl>
-              <dt>{earth.spare_m3 >= 0 ? "Spare soil" : "Soil to bring in"}</dt><dd>{fmt(Math.abs(earth.spare_m3))} m³</dd>
-              <dt>Finished level{earth.steps > 1 ? "s" : ""}</dt><dd>{earth.levels_m.map((l) => fmt(l, 2)).join(", ")} m</dd>
-              <dt>Deepest change</dt><dd>{fmt(earth.max_depth_m, 2)} m</dd>
-              <dt>Retaining wall</dt><dd>{fmt(earth.wall_length_m)} of {fmt(earth.boundary_m)} m</dd>
-            </dl>
-            {toggle("cutfill", "Show cut and fill on the land")}
-            {layers.cutfill && <div className="ramp"><i /><span>Fill {fmt(earth.max_depth_m, 2)} m</span><span>Cut {fmt(earth.max_depth_m, 2)} m</span></div>}
-            <h2>Levelling rules</h2>
-            <Num label="Drain slope" unit="%" value={settings.slope_pct} min={0} max={3} step={0.1} onChange={(v) => set("slope_pct", v)} />
-            <Num label="Deepest cut or fill" unit="m" value={settings.max_depth} min={0.5} max={6} step={0.5} onChange={(v) => set("max_depth", v)} />
-            <Num label="Soil settling factor" unit="×" value={settings.bulking} min={1} max={1.5} step={0.05} onChange={(v) => set("bulking", v)} />
-            {earth.steps > 1 && <p className="note">The land is split into {earth.steps} steps. Roads crossing a step need ramps, which are not designed yet.</p>}
-            {!earth.within_depth_limit && <p className="note">Even with {earth.steps} steps the change is deeper than your limit.</p>}
-          </> : <p className="hint">Add a DTM or LAZ file to level this land.</p>)}
+          {tab === "level" && (earth ? <Levels siteId={site.id} earth={earth} settings={settings} set={set} rates={rates}
+            colours={layers.cutfill} onColours={(v) => setLayers({ ...layers, cutfill: v })} />
+            : <p className="hint">Add a DTM or LAZ file to level this land.</p>)}
 
           {tab === "services" && option && <>
             <h2>Services and quantities</h2>
@@ -335,6 +324,7 @@ export default function App() {
         </div>
         <button title="Look straight down" onClick={() => scene.current?.top()}><Icon d="M4 4h16v16H4zM4 12h16M12 4v16" /></button>
         <button title="Cut and fill colours" className={layers.cutfill ? "on" : ""} onClick={() => setLayers({ ...layers, cutfill: !layers.cutfill })}><Icon d="M12 3c4 5 6 8 6 11a6 6 0 1 1-12 0c0-3 2-6 6-11Z" /></button>
+        {site.around && <button title="Land around you" className={layers.around ? "on" : ""} onClick={() => setLayers({ ...layers, around: !layers.around })}><Icon d="M3 18l5-7 4 5 3-4 6 6ZM16 7a2 2 0 1 0 .1 0" /></button>}
         <button title="Houses and trees" className={layers.houses ? "on" : ""} onClick={() => setLayers({ ...layers, houses: !layers.houses })}><Icon d="M4 11 12 4l8 7M6 10v10h12V10" /></button>
       </div>}
 
@@ -381,7 +371,7 @@ export default function App() {
                 <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
               </label>
             ))}
-            <Money rates={rates} option={option} cut={earth?.cut_m3 ?? 0} fill={earth?.fill_m3 ?? 0} />
+            <Money rates={rates} option={option} earth={earth} />
           </>}
         </div>}
         {option && side_ !== "ai" && <div className="foot">
@@ -427,16 +417,18 @@ function Icon({ d }: { d: string }) {
   return <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"><path d={d} /></svg>;
 }
 
-function Money({ rates, option, cut, fill }: { rates: Rates; option: Option; cut: number; fill: number }) {
+function Money({ rates, option, earth }: { rates: Rates; option: Option; earth: Earthwork | null }) {
   const n = (k: keyof Rates) => Number(rates[k]) || 0;
   if (!n("sale")) return <p className="hint">Enter a selling price to see the estimate.</p>;
   const sales = option.saleable_sqm * 10.7639 * n("sale");
-  const cost = n("land") + option.road_sqm * n("road") + cut * n("cut") + fill * n("fill");
+  const soil = earth ? earthCost(earth, rates) : 0;
+  const cost = n("land") + option.road_sqm * n("road") + soil;
   return (
     <table>
       <tbody>
         <tr><td>Sales</td><td>₹ {fmt(sales)}</td></tr>
-        <tr><td>Costs entered</td><td>₹ {fmt(cost)}</td></tr>
+        <tr><td>Levelling</td><td>₹ {fmt(soil)}</td></tr>
+        <tr><td>All costs entered</td><td>₹ {fmt(cost)}</td></tr>
         <tr className="total"><td>Difference</td><td>₹ {fmt(sales - cost)}</td></tr>
       </tbody>
     </table>

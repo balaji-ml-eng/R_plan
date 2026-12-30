@@ -16,8 +16,8 @@ const LENGTH = 24;
 const HOW = [
   ["01", "Read the survey", "scan", "Add the boundary of your land with its ground and surface files. The height of every part of the plot is read, along with what is standing on it.",
     ["KML or GeoJSON boundary", "DTM GeoTIFF, or LAZ / LAS point cloud", "DSM for existing trees and structures"]],
-  ["02", "Level the ground", "level", "The land is levelled before anything is drawn on it. Red is soil to be cut, blue is soil to be filled, and the two are balanced so little has to leave the site.",
-    ["Cut and fill volumes", "Level platforms within your depth limit", "Drainage slope you can set"]],
+  ["02", "Level the ground", "level", "The land is levelled before anything is drawn on it. Red is soil to be cut, blue is soil to be filled. The level is set so rain water can drain away, and the choices are compared by cost.",
+    ["Cut, fill and topsoil volumes", "Levels fixed from road and flood height", "Cut and fill sheet for the site team"]],
   ["03", "Set out the layout", "layout", "Roads, numbered house plots, park and amenity land are drawn to the shape of the plot, in three alternatives you can compare.",
     ["Most plots, least road, or largest park", "Plot numbers, sizes and areas", "Change it by clicking, or by typing"]],
 ] as const;

@@ -352,3 +352,34 @@ footer .end { margin-left: auto; }
   .home .chapter:first-of-type ul { display: none; }
   .home .chapter p { font-size: 14px; }
 }
+
+/* Ways of levelling, side by side */
+.choices { display: flex; flex-direction: column; gap: 6px; }
+.choices button { display: block; width: 100%; text-align: left; padding: 9px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.choices button.on { background: var(--raised); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.choices b { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.choices b i { font-style: normal; font-size: 11px; font-weight: 600; white-space: nowrap; color: #2f8a53; }
+.choices b i.bad { color: #c2473a; }
+.choices span, .choices small { display: block; color: var(--soft); font-size: 12px; }
+.choices em { display: inline-block; margin-top: 3px; font-style: normal; font-size: 11px; font-weight: 600; color: var(--accent); }
+.two { display: flex; gap: 6px; margin-top: 8px; }
+.two .button { flex: 1; }
+
+/* Key for the levelling drawing */
+.legend { position: absolute; z-index: 2; left: calc(var(--left) + 16px); bottom: calc(var(--bar) + 40px); width: 232px; padding: 10px 12px; background: #fff; border: 1px solid #d9d6cd; border-radius: 4px; color: #1c2721; font-size: 12px; pointer-events: none; }
+.legend b { display: flex; justify-content: space-between; font-weight: 600; }
+.legend b span { font-weight: 400; }
+.legend p { display: flex; margin: 4px 0 18px; }
+.legend i { position: relative; flex: 1; height: 10px; }
+.legend em { position: absolute; top: 12px; left: 0; font-style: normal; font-size: 11px; }
+.legend u { text-decoration: none; font-size: 11px; margin: 12px 0 0 2px; height: 0; }
+.legend small { display: block; font-size: 11px; line-height: 1.4; color: #5c655f; }
+
+/* Engineer's site check */
+.sitecheck details { border-bottom: 1px solid var(--line); }
+.sitecheck summary { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; cursor: pointer; list-style: none; }
+.sitecheck summary::-webkit-details-marker { display: none; }
+.sitecheck i { flex: none; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: #2f8a53; }
+.sitecheck .act i { background: #c26a1c; }
+.sitecheck .unknown i { background: #8a8f8b; }
+.sitecheck p { margin: 0 0 8px 24px; font-size: 12px; line-height: 1.45; color: var(--soft); }

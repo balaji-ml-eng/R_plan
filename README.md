@@ -28,6 +28,24 @@ Street light poles, footpaths, storm water drains, water and sewer lines, manhol
 
 These are planning positions for budgeting and discussion, not engineering design: pipe sizes, drain gradients, electrical load and plant capacity need the respective engineers. Houses, cars and trees are illustrations.
 
+## Levelling
+
+Topsoil is removed first and is not used as fill. The finished ground falls towards the side the rain water leaves by. Three choices are compared by soil, retaining wall and money:
+
+- **Drain to the road**: land is kept above the road level (and above the flood level, if given). Soil may have to be bought.
+- **Balance, slope to road**: cut and fill are matched. It is marked unsafe when the land ends up too low to drain.
+- **Drain to the lowest side**: needs a drain or stream there, and permission to use it.
+
+When the DTM reaches beyond the boundary, the neighbouring land is checked too: its height on every side, how much rain runs into yours, the drain needed to stop it, and whether water can get away on the outlet side.
+
+The road level is read from the DTM unless you type a surveyed one. You also get the outlet drain size (rational method and Manning's formula) and a cut and fill sheet on a 5 m or 10 m grid (CSV). Results are for planning and budget; an engineer must confirm them on site.
+
+## Site check and surroundings
+
+The Levelling tab lists the questions a site engineer asks, each marked done, needs action, or needs more information: slope, hollows, water channels, outside rain, sewer fall to the road, fill under houses, retaining walls, neighbours, trees on the land, flood level, soil, ground water and legal setbacks.
+
+With a DTM, DSM and aerial photo that reach beyond the boundary, the 3D view also shows the real neighbourhood: photo ground, trees, and buildings as plain blocks. Building shapes and tree positions are estimated from the survey, so treat them as context, not as measurements.
+
 ## Files it reads
 
 | File | Notes |

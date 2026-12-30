@@ -16,6 +16,8 @@ from pyproj import CRS, Transformer
 from scipy import ndimage
 from shapely.geometry import Polygon
 
+from .surroundings import Around
+
 MAX_CELLS = 400_000
 
 
@@ -90,43 +92,104 @@ def _fill_gaps(z: np.ndarray) -> np.ndarray:
     return z[tuple(idx)]
 
 
-def read_raster(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray) -> np.ndarray:
-    """Sample a DTM or DSM GeoTIFF at the grid cells."""
+def raster_sampler(path: Path, origin, utm: CRS):
+    """Heights of a GeoTIFF at any local points."""
+    return lambda X, Y: _raster_values(path, X + origin[0], Y + origin[1], utm)
+
+
+def cloud_samplers(path: Path, polygon: Polygon, origin, utm: CRS, epsg: int | None):
+    """Ground and surface heights from a point cloud, also beyond the boundary."""
+    grid = Grid(polygon.buffer(150))
+    inside = shapely.contains_xy(polygon, grid.X, grid.Y)
+    dtm, surface, _ = read_point_cloud(path, grid, origin, utm, inside, epsg, keep_gaps=True)
+
+    def sampler(values):
+        def at(X, Y):
+            i = np.rint((X - grid.xs[0]) / grid.cell).astype(int)
+            j = np.rint((Y - grid.ys[0]) / grid.cell).astype(int)
+            ok = (i >= 0) & (i < len(grid.xs)) & (j >= 0) & (j < len(grid.ys))
+            z = np.full(X.shape, np.nan)
+            z[ok] = values[j[ok], i[ok]]
+            return z
+        return at
+
+    return sampler(dtm), sampler(surface)
+
+
+def read_around(ground_at, polygon: Polygon) -> Around | None:
+    """The ground beyond the boundary, to see what the neighbouring land does to ours."""
+    minx, miny, maxx, maxy = polygon.bounds
+    pad = 150.0
+    cell = max(1.0, (max(maxx - minx, maxy - miny) + 2 * pad) / 240)
+    X, Y = np.meshgrid(np.arange(minx - pad, maxx + pad, cell), np.arange(miny - pad, maxy + pad, cell))
+    ground = ground_at(X, Y)
+    inside = shapely.contains_xy(polygon, X, Y)
+    have = np.isfinite(ground)
+    rows, cols = np.flatnonzero(have.any(axis=1)), np.flatnonzero(have.any(axis=0))
+    # Without a few metres of ground all round there is nothing to judge.
+    ring = shapely.contains_xy(polygon.buffer(8), X, Y) & ~inside
+    if not len(rows) or have[ring].mean() < 0.8:
+        return None
+    cut = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    return Around(cell, X[cut], Y[cut], ground[cut], inside[cut])
+
+
+def usable_crs(ds) -> bool:
+    """Many exports carry no coordinate system, or only "local metres", which cannot be converted."""
+    return ds.crs is not None and (ds.crs.is_projected or ds.crs.is_geographic)
+
+
+def has_crs(path: Path) -> bool:
     with rasterio.open(path) as ds:
-        if ds.crs is None:
-            raise InputError(f"{path.name} has no coordinate system. Export it with one.")
-        to_raster = Transformer.from_crs(utm, ds.crs, always_xy=True)
-        x, y = to_raster.transform(grid.X + origin[0], grid.Y + origin[1])
+        return usable_crs(ds)
+
+
+def _raster_values(path: Path, x: np.ndarray, y: np.ndarray, utm: CRS) -> np.ndarray:
+    """Heights of a GeoTIFF at UTM points; NaN where it has nothing."""
+    with rasterio.open(path) as ds:
+        # Without one, the file is taken to be in UTM metres like the land; the coverage check catches a wrong guess.
+        to_raster = Transformer.from_crs(utm, ds.crs if usable_crs(ds) else utm, always_xy=True)
+        px, py = to_raster.transform(x, y)
         band = ds.read(1, masked=True).astype("float64").filled(np.nan)
-        rows, cols = rasterio.transform.rowcol(ds.transform, x.ravel(), y.ravel())
+        rows, cols = rasterio.transform.rowcol(ds.transform, px.ravel(), py.ravel())
         rows, cols = np.asarray(rows), np.asarray(cols)
         ok = (rows >= 0) & (rows < ds.height) & (cols >= 0) & (cols < ds.width)
         z = np.full(rows.shape, np.nan)
         z[ok] = band[rows[ok], cols[ok]]
-    z = z.reshape(grid.X.shape)
+    return z.reshape(x.shape)
+
+
+def read_raster(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray) -> np.ndarray:
+    """Sample a DTM or DSM GeoTIFF at the grid cells."""
+    z = _raster_values(path, grid.X + origin[0], grid.Y + origin[1], utm)
     covered = np.isfinite(z[inside]).mean()
     if covered < 0.9:
         raise InputError(f"{path.name} covers only {covered:.0%} of the boundary. Check that both files are for the same land.")
     return _fill_gaps(z)
 
 
-def read_photo(path: Path, polygon: Polygon, origin, utm: CRS) -> dict:
+def photo_source(ds, band: int, utm: CRS) -> dict:
+    if usable_crs(ds):
+        return {"source": rasterio.band(ds, band + 1)}
+    return {"source": ds.read(band + 1), "src_transform": ds.transform, "src_crs": utm}
+
+
+def read_photo(path: Path, polygon: Polygon, origin, utm: CRS, pad: float | None = None) -> dict:
     """Cut the aerial photo to the land, north up, as a JPEG the browser can lay over the ground."""
     minx, miny, maxx, maxy = polygon.bounds
-    pad = 0.04 * max(maxx - minx, maxy - miny)
+    pad = 0.04 * max(maxx - minx, maxy - miny) if pad is None else pad
     x0, y0, x1, y1 = minx - pad, miny - pad, maxx + pad, maxy + pad
     size = max(0.05, max(x1 - x0, y1 - y0) / 2048)
     width, height = int(np.ceil((x1 - x0) / size)), int(np.ceil((y1 - y0) / size))
     x1, y0 = x0 + width * size, y1 - height * size
     to_grid = rasterio.transform.from_origin(x0 + origin[0], y1 + origin[1], size, size)
     with rasterio.open(path) as ds:
-        if ds.crs is None:
-            raise InputError(f"{path.name} has no coordinate system. Export it with one.")
         if ds.count < 3 or ds.dtypes[0] != "uint8":
             raise InputError(f"{path.name} is not a colour photo. Export the ortho as an 8-bit RGB GeoTIFF.")
         image = np.zeros((3, height, width), dtype="uint8")
         for band in range(3):
-            reproject(rasterio.band(ds, band + 1), image[band], dst_transform=to_grid, dst_crs=utm, resampling=Resampling.average)
+            reproject(**photo_source(ds, band, utm), destination=image[band], dst_transform=to_grid, dst_crs=utm,
+                      resampling=Resampling.average)
     # Black means the photo has nothing there.
     cols, rows = np.meshgrid(np.arange(width), np.arange(height))
     land = shapely.contains_xy(polygon, x0 + (cols + 0.5) * size, y1 - (rows + 0.5) * size)
@@ -140,7 +203,8 @@ def read_photo(path: Path, polygon: Polygon, origin, utm: CRS) -> dict:
     return {"url": f"data:image/jpeg;base64,{data}", "x0": x0, "y0": y0, "x1": x1, "y1": y1}
 
 
-def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray, epsg: int | None = None):
+def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray, epsg: int | None = None,
+                     keep_gaps: bool = False):
     """Return (ground, surface, notes) grids from a LAS/LAZ file."""
     ny, nx = grid.X.shape
     n = ny * nx
@@ -200,4 +264,10 @@ def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarra
     covered = np.isfinite(surface[inside]).mean()
     if covered < 0.6:
         notes.append(f"Points cover only {covered:.0%} of the boundary. Gaps were filled from nearby ground.")
-    return dtm, _fill_gaps(surface), notes
+    top_surface = _fill_gaps(surface)
+    if keep_gaps:
+        # Leave blank what lies more than a few metres from any point.
+        far = ndimage.distance_transform_edt(~np.isfinite(surface)) * grid.cell > 4
+        dtm = np.where(far, np.nan, dtm)
+        top_surface = np.where(far, np.nan, top_surface)
+    return dtm, top_surface, notes

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from planner import assistant, files, project, sample
@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="Aakar")
 SITES: dict[str, project.Site] = {}
 PLANS: dict[str, dict] = {}
+LEVELS: dict[str, object] = {}
 
 
 def _register(site: project.Site) -> dict:
@@ -90,12 +91,23 @@ def load_files(uploads: list[UploadFile] = File(...), epsg: int | None = Form(No
 def make_plan(key: str, settings: dict):
     result = project.plan(_site(key), settings)
     PLANS[key] = result.pop("_raw")
+    LEVELS[key] = result.pop("_levels")
     return result
 
 
 @app.post("/api/chat")
 def chat(body: dict):
     return assistant.answer(str(body.get("message", ""))[:500], body.get("context") or {})
+
+
+@app.get("/api/levels/{key}.csv")
+def levels_sheet(key: str, spacing: float = 5.0):
+    site, levels = _site(key), LEVELS.get(key)
+    if levels is None:
+        raise HTTPException(404, "This land has no ground levels to set out.")
+    text = project.export_levels(site, levels, min(20.0, max(2.0, spacing)))
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="cut-and-fill-sheet.csv"'})
 
 
 @app.get("/api/export/{key}/{option}.{kind}")
