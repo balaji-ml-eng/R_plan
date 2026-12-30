@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from planner import assistant, files, project, sample
+from planner import assistant, files, project, project_intelligence, sample
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="TerraPlot")
@@ -92,7 +92,29 @@ def make_plan(key: str, settings: dict):
 
 @app.post("/api/chat")
 def chat(body: dict):
-    return assistant.answer(str(body.get("message", ""))[:500], body.get("context") or {})
+    message = body.get("message", "")
+    context = body.get("context", {})
+
+    if not isinstance(message, str):
+        raise HTTPException(
+            status_code=400,
+            detail="Message must be a string."
+        )
+
+    if not isinstance(context, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Context must be an object."
+        )
+
+    if len(message) > 4000:
+        raise HTTPException(
+            status_code=400,
+            detail="Message exceeds 4000 characters."
+        )
+
+    server = project_intelligence.resolve(context, SITES, PLANS)
+    return assistant.answer(message, context, server)
 
 
 @app.get("/api/export/{key}/{option}.{kind}")

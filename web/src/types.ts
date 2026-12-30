@@ -9,7 +9,12 @@ export interface Site {
   id: string; name: string; geo: { lon: number; lat: number; dlon: number; dlat: number }; boundary: Pt[]; edges: Pt[][]; default_edge: number;
   area_sqm: number; acres: number; sources: string[]; notes: string[]; terrain: Terrain | null;
 }
-export interface Plot { no: number; rings: Rings; sqft: number }
+export interface Plot {
+  no: number;
+  rings: Rings;
+  sqft: number;
+  size?: string | null;
+}
 export interface Edited extends Plot { to: "park" | "amenity" | "empty" }
 export interface Utility { kind: string; name: string; w: number; d: number; x: number; y: number; angle: number; rings: Rings }
 export interface Services {
@@ -37,4 +42,70 @@ export interface Plan { earthwork: Earthwork | null; options: Option[]; message:
 export interface Settings {
   plot_size: string; road_width: number; park_pct: number; amenity_pct: number; edge_gap: number;
   slope_pct: number; max_depth: number; bulking: number; road_edge: number | null;
+}
+
+
+// Composable AI-generated geometry.
+
+export type GeometryShape =
+  | "box"
+  | "cylinder"
+  | "sphere"
+  | "cone"
+  | "extrusion"
+  | "triangular_prism";
+
+export type GeometryMaterial =
+  | "matte"
+  | "glass"
+  | "metal"
+  | "concrete"
+  | "wood"
+  | "water";
+
+export interface GeometryPart {
+  shape: GeometryShape;
+  size: [number, number, number];
+  offset: [number, number, number];
+  color: string;
+  rotation_deg?: number;
+  material?: GeometryMaterial;
+  profile?: [number, number][];
+}
+
+export interface GeneratedObject {
+  id: string;
+  name: string;
+  plot_no: number;
+  x: number;
+  y: number;
+  angle: number;
+  parts: GeometryPart[];
+}
+
+export type GeometryAction =
+  | {
+      type: "create_object" | "update_object";
+      object: GeneratedObject;
+    }
+  | {
+      type: "delete_object";
+      id: string;
+    };
+
+
+export interface SceneHighlight {
+  plots: number[];
+  color: string;
+}
+
+export interface CameraRequest {
+  mode: "home" | "top" | "plot";
+  plot_no?: number;
+}
+
+
+export interface PlotMixItem {
+  size: string;
+  percentage: number;
 }

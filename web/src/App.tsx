@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { SceneHighlight, CameraRequest } from "./types";
+import type { GeneratedObject, GeometryAction } from "./types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Chat, { type Message } from "./Chat";
 import Home from "./Home";
 import Load, { type Progress } from "./Load";
@@ -7,6 +9,8 @@ import PlanView from "./PlanView";
 import Scene3D, { STAGES, type Cursor, type Layers, type SceneHandle } from "./Scene3D";
 import { setTheme, THEMES } from "./themes";
 import type { Option, Plan, Settings, Site } from "./types";
+
+const EMPTY_GENERATED: GeneratedObject[] = [];
 
 const START: Settings = {
   plot_size: "30x40", road_width: 9, park_pct: 10, amenity_pct: 5, edge_gap: 1,
@@ -139,6 +143,75 @@ export default function App() {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     change((d) => ({ settings: { ...d.settings, [key]: value }, edits: ["slope_pct", "max_depth", "bulking"].includes(key) ? d.edits : [] }));
   const option = plan?.options[chosen] ?? null;
+
+  const geometryScope = JSON.stringify([
+    site?.id,
+    chosen,
+    design
+  ]);
+
+  const [highlight, setHighlight] =
+    useState<SceneHighlight>({
+      plots: [],
+      color: "#1688ff"
+    });
+
+  const [cameraRequest, setCameraRequest] =
+    useState<CameraRequest | null>(null);
+
+  const [plotFilter, setPlotFilter] =
+    useState<number[] | null>(null);
+
+  const [houseFilter, setHouseFilter] =
+    useState<number[] | null>(null);
+
+  const [generatedState, setGeneratedState] = useState<{
+    scope: string;
+    objects: GeneratedObject[];
+  }>({ scope: "", objects: [] });
+
+  const generated = generatedState.scope === geometryScope
+    ? generatedState.objects
+    : EMPTY_GENERATED;
+
+  const visualOption = useMemo(() => {
+    if (!option || plotFilter === null) return option;
+
+    return {
+      ...option,
+      plots: option.plots.filter(
+        p => plotFilter.includes(p.no)
+      )
+    };
+  }, [option, plotFilter]);
+
+  const visibleGenerated = useMemo(() => {
+    if (plotFilter === null) return generated;
+
+    return generated.filter(
+      o => plotFilter.includes(o.plot_no)
+    );
+  }, [generated, plotFilter]);
+
+  const latestGeometryScope = useRef(geometryScope);
+  latestGeometryScope.current = geometryScope;
+
+  useEffect(() => {
+    setHouseFilter(null);
+    setPlotFilter(null);
+
+    setHighlight({
+      plots: [],
+      color: "#1688ff"
+    });
+
+    setCameraRequest(null);
+
+    setGeneratedState({
+      scope: geometryScope,
+      objects: []
+    });
+  }, [geometryScope]);
   const earth = plan?.earthwork ?? null;
   const edge = settings.road_edge ?? site?.default_edge ?? 0;
 
@@ -150,7 +223,7 @@ export default function App() {
   };
 
   const ask = async (text: string) => {
-    if (!site || !option) return;
+    if (!site || !option || busy) return;
     setMessages((m) => [...m, { from: "you", text }]);
     setWaiting(true);
     try {
@@ -159,11 +232,123 @@ export default function App() {
         body: JSON.stringify({ message: text, context: {
           plot_numbers: [...option.plots, ...option.edited].map((p) => p.no).sort((a, b) => a - b),
           plots: option.count, settings, areas: option.areas,
+
+          plot_geometry: option.plots.map(p => ({
+            no: p.no,
+            rings: p.rings
+          })),
+
+          generated_objects: generated,
+          selected_plot: picked,
+          recent_messages: messages.slice(-8),
           earthwork: earth && { cut_m3: earth.cut_m3, fill_m3: earth.fill_m3 }, acres: site.acres,
         } }),
       });
+      if (latestGeometryScope.current !== geometryScope) {
+        throw new Error(
+          "The design changed while AI was planning. Please retry."
+        );
+      }
+
+      const geometryActions = result.actions.filter(a =>
+        ["create_object", "update_object", "delete_object"]
+          .includes(a.type)
+      ) as GeometryAction[];
+
+      if (geometryActions.length > 0) {
+        const action = geometryActions[0];
+
+        setGeneratedState(previous => {
+          const objects = previous.scope === geometryScope
+            ? previous.objects
+            : [];
+
+          let updated: GeneratedObject[];
+
+          if (action.type === "delete_object") {
+            updated = objects.filter(o => o.id !== action.id);
+          } else {
+            updated = [
+              ...objects.filter(o => o.id !== action.object.id),
+              action.object
+            ];
+          }
+
+          return {
+            scope: geometryScope,
+            objects: updated
+          };
+        });
+
+        setView("3d");
+        setPlaying(false);
+        setStage(4);
+        setLayers(l => ({ ...l, houses: true }));
+
+        setMessages(m => [
+          ...m,
+          {
+            from: "ai",
+            text: action.type === "delete_object"
+              ? "AI-generated object removed from the scene."
+              : `${action.object.name} prepared for 3D display on plot ${action.object.plot_no}.`
+          }
+        ]);
+
+        return;
+      }
+
       for (const a of result.actions) {
-        if (a.type === "set") set(a.key, a.value);
+        if (a.type === "highlight") {
+
+          if (
+            plotFilter !== null &&
+            a.plots.some((no: number) =>
+              !plotFilter.includes(no)
+            )
+          ) {
+            setPlotFilter(null);
+          }
+
+          setHighlight({
+            plots: a.plots,
+            color: a.color
+          });
+
+          setView("3d");
+          setPlaying(false);
+          setStage(4);
+        }
+        else if (a.type === "camera") {
+
+          if (a.mode === "plot") {
+            setPlotFilter(null);
+            setHouseFilter(null);
+            setLayers(l => ({ ...l, houses: true }));
+          }
+
+          setView("3d");
+          setPlaying(false);
+          setStage(4);
+
+          setCameraRequest({
+            mode: a.mode,
+            plot_no: a.plot_no
+          });
+        }
+        else if (a.type === "filter_plots") {
+          setPlotFilter(a.plots);
+          setPlaying(false);
+          setStage(4);
+        }
+        else if (a.type === "filter_houses") {
+          setHouseFilter(a.plots);
+          setView("3d");
+          setPlaying(false);
+          setStage(4);
+          setLayers(l => ({ ...l, houses: true }));
+        }
+        else if (a.type === "set") set(a.key, a.value);
         else if (a.type === "road_side") {
           const found = site.edges.findIndex((e) => side(e).toLowerCase() === a.value);
           if (found >= 0) set("road_edge", found);
@@ -220,9 +405,12 @@ export default function App() {
       onDrop={(e) => e.preventDefault()}>
       <div className="map">
         {view === "3d"
-          ? (plan && <Scene3D ref={scene} site={site} earth={earth} option={option} stage={stage} layers={layers} stretch={stretch} theme={theme} onPick={setPicked}
+          ? (plan && <Scene3D
+              highlight={highlight}
+              cameraRequest={cameraRequest}
+              houseFilter={houseFilter} generated={visibleGenerated} ref={scene} site={site} earth={earth} option={visualOption} stage={stage} layers={layers} stretch={stretch} theme={theme} onPick={setPicked}
               panelWidth={(open ? 312 : 0) - (chatOpen ? 300 : 0)} onCursor={setCursor} onHeading={setHeading} />)
-          : <PlanView site={site} option={option} edge={edge} onEdge={(i) => set("road_edge", i)} onPick={setPicked} />}
+          : <PlanView site={site} option={visualOption} edge={edge} onEdge={(i) => set("road_edge", i)} onPick={setPicked} />}
       </div>
 
       {open && <aside className="panel">

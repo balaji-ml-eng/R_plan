@@ -17,3 +17,5 @@ laspy==2.7.0
 lazrs==0.8.2; python_version < "3.14"
 lazrs>=0.8.2; python_version >= "3.14"
 ezdxf==1.4.5
+python-dotenv==1.2.5
+

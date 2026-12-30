@@ -109,7 +109,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
                 </>}
                 <circle cx={x} cy={-y} r={1.5} fill={INK.land} {...line(0.7)} />
                 <text x={x} y={-y} fontSize={1.6} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill={INK.ink}>{p.no}</text>
-                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{size}</text>}
+                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{p.size ? p.size.replace("x", " \u00d7 ") + " ft" : size}</text>}
               </g>
             );
           })}

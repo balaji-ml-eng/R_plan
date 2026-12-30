@@ -204,7 +204,12 @@ def _rings(geom) -> list:
 
 
 def _option_json(o: dict) -> dict:
-    plot = lambda n, p: {"no": n, "rings": _rings(p)[0], "sqft": round(p.area * 10.7639)}
+    plot = lambda n, p: {
+        "no": n,
+        "rings": _rings(p)[0],
+        "sqft": round(p.area * 10.7639),
+        "size": layout.identify_plot_size(p)
+    }
     return {
         "label": o["label"], "plot_size": o["plot_size"], "count": o["count"],
         "saleable_sqm": round(o["saleable_sqm"]), "road_sqm": round(o["road_sqm"]),

@@ -10,7 +10,16 @@ from shapely.ops import unary_union
 from shapely.prepared import prep
 
 SQM_PER_ACRE = 4046.8564224
-PLOT_SIZES = {"30x40": (9.144, 12.192), "30x50": (9.144, 15.24), "40x60": (12.192, 18.288)}
+PLOT_SIZES = {
+    "20x30": (6.096, 9.144),
+    "20x40": (6.096, 12.192),
+    "30x40": (9.144, 12.192),
+    "30x50": (9.144, 15.24),
+    "40x50": (12.192, 15.24),
+    "40x60": (12.192, 18.288),
+    "50x80": (15.24, 24.384),
+    "60x80": (18.288, 24.384)
+}
 
 
 def road_widths(area_sqm: float, internal: float) -> tuple[float, float]:
@@ -302,3 +311,92 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
                 picks.append({**r, "label": label})
                 break
     return picks
+
+
+def normalize_plot_mix(items):
+    """Validate saleable-area distribution percentages."""
+
+    if not isinstance(items, list) or not items:
+        raise ValueError("Plot mix must be a non-empty list.")
+
+    combined = {}
+
+    for item in items:
+
+        if not isinstance(item, dict):
+            raise ValueError("Invalid plot mix item.")
+
+        size = str(item.get("size", "")).lower().strip()
+        size = size.replace(" ", "").replace("\u00d7", "x")
+
+        if size not in PLOT_SIZES:
+            raise ValueError(f"Unsupported plot size: {size}")
+
+        value = item.get("percentage")
+
+        if isinstance(value, bool):
+            raise ValueError("Invalid percentage.")
+
+        try:
+            percentage = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("Percentage must be numeric.")
+
+        if not math.isfinite(percentage):
+            raise ValueError("Percentage must be finite.")
+
+        if percentage <= 0 or percentage > 100:
+            raise ValueError("Percentage must be between 0 and 100.")
+
+        combined[size] = combined.get(size, 0) + percentage
+
+    total = sum(combined.values())
+
+    if abs(total - 100) > 0.000001:
+        raise ValueError(
+            f"Plot percentages must total 100, received {total:g}."
+        )
+
+    return [
+        {
+            "size": size,
+            "percentage": percentage
+        }
+        for size, percentage in combined.items()
+    ]
+
+
+def identify_plot_size(polygon, tolerance=0.05):
+    """Identify standard plot dimensions from polygon geometry."""
+
+    if polygon.is_empty:
+        return None
+
+    rectangle = polygon.minimum_rotated_rectangle
+
+    if rectangle.geom_type != "Polygon":
+        return None
+
+    coords = list(rectangle.exterior.coords)
+
+    lengths = [
+        math.dist(a, b)
+        for a, b in zip(coords, coords[1:])
+    ]
+
+    actual = sorted([min(lengths), max(lengths)])
+
+    if abs(polygon.area - rectangle.area) > 0.1:
+        return None
+
+    for size, dimensions in PLOT_SIZES.items():
+
+        expected = sorted(dimensions)
+
+        if all(
+            abs(a - b) <= tolerance
+            for a, b in zip(actual, expected)
+        ):
+            return size
+
+    return None

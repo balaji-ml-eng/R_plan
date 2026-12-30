@@ -1,3 +1,6 @@
+import type { SceneHighlight, CameraRequest } from "./types";
+import { buildGeneratedObject } from "./generative";
+import type { GeneratedObject } from "./types";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -16,6 +19,10 @@ export interface Layers { numbers: boolean; houses: boolean; contours: boolean; 
 export interface Cursor { x: number; y: number; z: number; plot: Plot | null }
 export interface SceneHandle { zoom(k: number): void; home(): void; top(): void }
 interface Props {
+  generated: GeneratedObject[];
+  houseFilter: number[] | null;
+  highlight: SceneHighlight;
+  cameraRequest: CameraRequest | null;
   site: Site; earth: Earthwork | null; option: Option | null; stage: number; layers: Layers; stretch: number; theme: string;
   onPick: (no: number | null) => void;
   panelWidth: number; onCursor: (c: Cursor | null) => void; onHeading: (deg: number) => void;
@@ -29,7 +36,10 @@ interface Model {
   field: Field;
 }
 
-function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number): Model {
+function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number,
+    generated: GeneratedObject[],
+    houseFilter: number[] | null,
+    highlight: SceneHighlight): Model {
   const f = makeField(site, earth);
   const fr = frameOf(f);
   const group = new THREE.Group();
@@ -106,8 +116,75 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
   group.add(standing);
 
   const level = (x: number, y: number) => sample(f, f.finished, x, y);
+  const highlights = new THREE.Group();
+
+  if (option) {
+    for (const plot of option.plots) {
+
+      if (!highlight.plots.includes(plot.no)) continue;
+
+      const points = plot.rings[0].map(([x, y]) =>
+        at(x, y, sample(f, f.finished, x, y))
+          .add(new THREE.Vector3(0, 0.25, 0))
+      );
+
+      const geometry =
+        new THREE.BufferGeometry().setFromPoints(points);
+
+      const material = new THREE.LineBasicMaterial({
+        color: highlight.color,
+        depthTest: false
+      });
+
+      const outline = new THREE.LineLoop(
+        geometry, material
+      );
+
+      outline.renderOrder = 20;
+      highlights.add(outline);
+    }
+  }
+
+  group.add(highlights);
+
   const built = new THREE.Group();
-  if (option && layers.houses) built.add(buildModel(site, option, (x, y) => at(x, y, sample(f, f.finished, x, y))));
+  if (option && layers.houses) {
+    const replaced = new Set(
+      generated.map(object => object.plot_no)
+    );
+
+    const baseOption = {
+      ...option,
+      plots: option.plots.filter(
+        plot => !replaced.has(plot.no)
+          && (houseFilter === null
+            || houseFilter.includes(plot.no))
+      )
+    };
+
+    built.add(
+      buildModel(
+        site,
+        baseOption,
+        (x, y) => at(x, y, sample(f, f.finished, x, y))
+      )
+    );
+
+    for (const object of generated) {
+      if (
+        houseFilter !== null &&
+        !houseFilter.includes(object.plot_no)
+      ) continue;
+
+      const ground = at(
+        object.x,
+        object.y,
+        sample(f, f.finished, object.x, object.y)
+      );
+
+      built.add(buildGeneratedObject(object, ground));
+    }
+  }
   group.add(built);
 
   const numbers = new THREE.Group();
@@ -168,6 +245,7 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     // Rise from the finished ground, not from the bottom of the soil block.
     built.scale.y = Math.max(0.01, rise);
     built.position.y = up(f.low) * (1 - built.scale.y);
+    highlights.visible = shown > 0.6;
     numbers.visible = shown > 0.6;
     for (const s of numbers.children) s.position.y = s.userData.base + rise * (layers.houses ? 6.5 : 0);
   };
@@ -301,7 +379,7 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
   const { site, earth, option, layers, stretch, stage } = props;
   useEffect(() => {
     const w = world.current!;
-    const model = build(site, earth, option, layers, stretch);
+    const model = build(site, earth, option, layers, stretch, props.generated, props.houseFilter, props.highlight);
     w.model = model;
     w.scene.background = new THREE.Color(INK.sky);
     w.scene.add(model.group);
@@ -332,9 +410,81 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
       floor.geometry.dispose();
       floor.material.dispose();
     };
-  }, [site, earth, option, layers, stretch, props.theme]);
+  }, [site, earth, option, layers, stretch, props.theme, props.generated, props.houseFilter, props.highlight]);
 
-  useEffect(() => { if (world.current) world.current.dirty = true; }, [stage]);
+  useEffect(() => {
+    if (world.current) world.current.dirty = true;
+  }, [stage]);
+
+  useEffect(() => {
+    const request = props.cameraRequest;
+    const w = world.current;
+
+    if (!request || !w || !w.model) return;
+
+    if (request.mode === "home") {
+      frame(false);
+      return;
+    }
+
+    if (request.mode === "top") {
+      frame(true);
+      return;
+    }
+
+    const plot = props.option?.plots.find(
+      p => p.no === request.plot_no
+    );
+
+    if (!plot) return;
+
+    const ring = plot.rings[0];
+
+    const xs = ring.map(p => p[0]);
+    const ys = ring.map(p => p[1]);
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+
+    const x = (minX + maxX) / 2;
+    const y = (minY + maxY) / 2;
+
+    const field = w.model.field;
+    const fr = frameOf(field);
+
+    const base =
+      field.low - Math.max(2.5, fr.w * 0.035);
+
+    const elevation = sample(
+      field, field.finished, x, y
+    );
+
+    const size = Math.max(
+      4, maxX - minX, maxY - minY
+    );
+
+    const target = new THREE.Vector3(
+      x - fr.x - fr.w / 2,
+      (elevation - base) * props.stretch + size * 0.3,
+      fr.y + fr.h / 2 - y
+    );
+
+    w.controls.target.copy(target);
+
+    w.camera.position.copy(target).add(
+      new THREE.Vector3(
+        -size * 1.4,
+        size * 1.8,
+        size * 1.8
+      )
+    );
+
+    w.controls.update();
+    w.dirty = true;
+
+  }, [props.cameraRequest]);
 
   useEffect(() => {
     const w = world.current!, el = host.current!;
