@@ -265,6 +265,12 @@ export function buildModel(site: Site, option: Option, toScene: (x: number, y: n
       cylinder(x, y, 7, w * 0.42, 2.6, "#cfd6d8");
       cylinder(x, y, 9.6, w * 0.46, 0.22, "#8b979c");
       cylinder(x, y, 7.9, w * 0.425, 0.5, "#3f7f93");
+    } else if (u.kind === "sump") {
+      // Covered underground tank with its hatch, and the borewell head beside it.
+      part(0, 0, 0, w, 0.3, d, "#aaa69c");
+      part(-w * 0.18, -d * 0.15, 0.3, w * 0.3, 0.14, d * 0.3, DARK, "metal");
+      cylinder(...at(w * 0.25, d * 0.2), 0.3, 0.22, 0.7, "#3f7f93");
+      cylinder(...at(w * 0.25, d * 0.2), 1, 0.3, 0.12, DARK);
     } else if (u.kind === "stp") {
       part(0, 0, 0, w, 0.25, d, "#aaa69c");
       for (const i of [-1, 0, 1]) {

@@ -75,3 +75,7 @@ Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.
 ```
 .venv\Scripts\python tests/test_planner.py
 ```
+
+## Vastu
+
+Tick **Plan by Vastu** under Design, or type "vastu on" in the chat. Plots turn towards east and north, the park is gathered in the north-east, and the water sump, overhead tank and transformer are placed by direction. A score out of 100 lists what passes and what does not. Vastu is a traditional preference and consultants differ; levelling, rain drains and sewage still follow the ground.

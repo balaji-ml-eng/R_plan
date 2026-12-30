@@ -13,13 +13,13 @@ from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
 from shapely.geometry.polygon import orient
 
-from . import files, grading, layout, services, checks, neighbourhood
+from . import files, grading, layout, services, checks, neighbourhood, vastu
 from .surroundings import Around
 
 DEFAULTS = {"plot_size": "30x40", "road_width": 9.0, "park_pct": 10.0, "amenity_pct": 5.0,
             "edge_gap": 1.0, "slope_pct": 0.5, "max_depth": 2.0, "bulking": 1.15, "road_edge": None,
             "topsoil_m": 0.15, "above_road": 0.15, "road_level": None, "flood_level": None,
-            "rain_mm": 50.0, "level_choice": "road", "fill_leftover": True}
+            "rain_mm": 50.0, "level_choice": "road", "fill_leftover": True, "vastu": False}
 
 
 @dataclass
@@ -229,7 +229,10 @@ def plan(site: Site, settings: dict) -> dict:
             return float(design[j, i]) if np.isfinite(design[j, i]) else 1e9
     for o in options:
         o["gap"] = s["edge_gap"]
-        o["services"] = services.design(site.polygon, edge, o, height)
+        o["services"] = services.design(site.polygon, edge, o, height, s["vastu"])
+        o["vastu"] = None
+        if s["vastu"]:
+            o["vastu"] = vastu.assess(site.polygon, edge, o, None if earth is None else design, site.grid, site.inside)
     message = None
     levels = None if earth is None else (design, s["topsoil_m"])
     if not options:
@@ -252,12 +255,11 @@ def _option_json(o: dict) -> dict:
     def plot(n, p):
         core = o.get("cores", {}).get(p.wkb, p)
         # A plot with road on two of its sides sells as a corner plot.
-        ring = list(p.simplify(0.1).exterior.coords)
-        near = o["roads"].buffer(0.3)
-        fronts = [math.atan2(b[1] - a[1], b[0] - a[0]) % math.pi for a, b in zip(ring, ring[1:])
-                  if math.dist(a, b) > 3 and near.intersection(LineString([a, b])).length > 0.7 * math.dist(a, b)]
+        sides = vastu.fronts(p, o["roads"].buffer(0.3))
+        best = max((f for _, f in sides), key=vastu.SCORE.get, default=None)
         return {"no": n, "rings": _rings(p)[0], "core": _rings(core)[0][0], "sqft": round(p.area * 10.7639),
-                "corner": any(0.5 < abs(a - b) < math.pi - 0.5 for a in fronts for b in fronts),
+                "corner": any(0.5 < abs(a - b) < math.pi - 0.5 for a, _ in sides for b, _ in sides),
+                "faces": vastu.NAMES.get(best),
                 "odd": p.area > core.area + 2}
     return {
         "label": o["label"], "plot_size": o["plot_size"], "count": o["count"],
@@ -267,7 +269,7 @@ def _option_json(o: dict) -> dict:
         "plots": [plot(n, p) for n, p in o["numbered"]],
         "edited": [{**plot(n, p), "to": to} for n, p, to in o["edited"]],
         "roads": _rings(o["roads"]), "park": _rings(o["park"]), "amenity": _rings(o["amenity"]),
-        "services": _services_json(o["services"]),
+        "services": _services_json(o["services"]), "vastu": o["vastu"],
     }
 
 

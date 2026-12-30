@@ -11,7 +11,7 @@ import laspy
 import rasterio
 from rasterio.transform import from_origin
 
-from planner import assistant, files, grading, layout, project, sample, surroundings  # noqa: E402
+from planner import assistant, files, grading, layout, project, sample, services, surroundings, vastu  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -151,6 +151,22 @@ class CommandTests(unittest.TestCase):
         for n, p in enumerate(filled["plots"]):
             self.assertTrue(p.buffer(0.1).contains(filled["cores"][p.wkb]))
             self.assertTrue(all(p.intersection(q).area < 0.5 for q in filled["plots"][n + 1:]))
+
+    def test_vastu(self):
+        land = Polygon([(0, 0), (90, 0), (90, 80), (0, 80)])
+        road = LineString(land.exterior.coords[:2])
+        settings = {**project.DEFAULTS, "vastu": True}
+        option = layout.design_layouts(land, road, settings)[0]
+        self.assertEqual(option["label"], "Best Vastu")
+        self.assertTrue(option["passed"])
+        self.assertGreaterEqual(vastu.park_share(land, option["park"]), 0.3)
+        option["numbered"] = list(enumerate(option["plots"], 1))
+        option["gap"] = settings["edge_gap"]
+        option["services"] = services.design(land, road, option, vastu=True)
+        result = vastu.assess(land, road, option)
+        self.assertGreater(result["facing"]["East"] + result["facing"]["North"], result["facing"]["South"])
+        sump = next(u for u in option["services"]["utilities"] if u["kind"] == "sump")
+        self.assertGreater(sump["x"] + sump["y"], land.centroid.x + land.centroid.y)
 
     def test_neighbouring_land(self):
         # Ground rising to the east: rain comes in from that side until our land stands above it.

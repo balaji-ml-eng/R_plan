@@ -28,6 +28,9 @@ def rules(text: str, context: dict) -> list[dict] | None:
         return [{"type": "undo"}]
     if re.match(r"(please )?reset", t):
         return [{"type": "reset"}]
+    if re.search(r"va+stu|vasthu", t):
+        off = re.search(r"\b(off|without|remove|no|stop|disable)\b", t)
+        return [{"type": "set", "key": "vastu", "value": not off}]
     plots = re.search(r"plots?\s*(?:no\.?|number)?\s*((?:\d+(?:\s*(?:,|and|&)\s*)?)+)", t)
     if plots:
         numbers = [int(n) for n in re.findall(r"\d+", plots.group(1))]
@@ -96,6 +99,9 @@ def check(actions: list, context: dict) -> tuple[list[dict], list[str]]:
         if kind == "set" and key == "plot_size" and value in ("30x40", "30x50", "40x60"):
             good.append({"type": "set", "key": key, "value": value})
             said.append(f"Plot size set to {value} ft.")
+        elif kind == "set" and key == "vastu" and isinstance(value, bool):
+            good.append({"type": "set", "key": key, "value": value})
+            said.append(f"Vastu rules turned {'on' if value else 'off'}.")
         elif kind == "set" and key in RANGES:
             try:
                 number = float(value)

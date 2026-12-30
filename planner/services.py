@@ -13,6 +13,9 @@ from shapely.ops import unary_union
 from shapely.prepared import prep
 
 FOOTPATH = 1.5
+# Vastu places for water and power. The sewage plant stays at the low point so sewage flows by gravity.
+VASTU_PLACES = {"tank": "sw", "transformer": "se"}
+SUMP = ("sump", "Borewell and water sump", [(3, 3), (2.4, 2.4), (2, 2)], ("park", "free", "amenity"), "ne")
 
 # kind, name, width, depth, where it may stand, what it should be close to
 UTILITIES = [
@@ -66,7 +69,7 @@ def _fit(region, width: float, depth: float, angle: float, score) -> Polygon | N
     return best
 
 
-def design(land: Polygon, road_edge: LineString, option: dict, height=None) -> dict:
+def design(land: Polygon, road_edge: LineString, option: dict, height=None, vastu: bool = False) -> dict:
     """Place every service. `height(x, y)` gives finished ground level when terrain is known."""
     roads, park, amenity = option["roads"], option["park"], option["amenity"]
     plots = unary_union([p for _, p in option["numbered"]])
@@ -103,16 +106,23 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None) -> d
     free = land.buffer(-0.5, join_style=2).difference(unary_union([roads, plots, park, amenity]))
     regions = {"free": free, "park": park.buffer(-0.5), "amenity": amenity.buffer(-0.4)}
     utilities, taken = [], Polygon()
-    for kind, name, sizes, places, near in UTILITIES:
+    wanted = UTILITIES
+    if vastu:
+        wanted = [UTILITIES[0], SUMP, *[(*u[:4], VASTU_PLACES.get(u[0], u[4])) for u in UTILITIES[1:]]]
+    for kind, name, sizes, places, near in wanted:
         found = None
-        for place in places:
-            region = regions[place].difference(taken.buffer(0.8))
+        # A compass position matters more than the kind of ground, so all allowed ground is searched at once.
+        compass = near in ("ne", "sw", "se")
+        for place in (places[:1] if compass else places):
+            ground = unary_union([regions[p] for p in places]) if compass else regions[place]
+            region = ground.difference(taken.buffer(0.8))
             if region.is_empty:
                 continue
             middle = max(getattr(region, "geoms", [region]), key=lambda g: g.area).centroid
             score = {"middle": lambda p: p.distance(middle), "gate": lambda p: p.distance(entry),
                      "far": lambda p: -p.distance(entry),
-                     "low": (lambda p: height(p.x, p.y)) if height else (lambda p: -p.distance(entry))}[near]
+                     "low": (lambda p: height(p.x, p.y)) if height else (lambda p: -p.distance(entry)),
+                     "ne": lambda p: -p.x - p.y, "sw": lambda p: p.x + p.y, "se": lambda p: p.y - p.x}[near]
             for w, d in sizes:
                 found = _fit(region, w, d, angle, score)
                 if found is not None:
@@ -131,10 +141,10 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None) -> d
         ("Sewer line", length(sewer), "m"), ("Manholes", len(manholes), "nos"),
         ("Rainwater recharge pits", len(pits), "nos"), ("Compound wall", length(wall), "m"),
         ("Entrance gate", len(gates), "nos"),
-    ] + [(name, int(kind in have), "nos") for kind, name, *_ in UTILITIES]
+    ] + [(name, int(kind in have), "nos") for kind, name, *_ in wanted]
     return {
         "footpaths": footpaths, "drains": drains, "water": water, "sewer": sewer, "poles": poles,
         "manholes": manholes, "pits": pits, "gates": gates, "wall": wall, "utilities": utilities,
         "schedule": [{"item": i, "qty": q, "unit": u} for i, q, u in schedule],
-        "missing": [name for kind, name, *_ in UTILITIES if kind not in have],
+        "missing": [name for kind, name, *_ in wanted if kind not in have],
     }

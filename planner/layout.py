@@ -5,9 +5,11 @@ import math
 
 import numpy as np
 from shapely import affinity
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.prepared import prep
+
+from . import vastu
 
 SQM_PER_ACRE = 4046.8564224
 PLOT_SIZES = {"30x40": (9.144, 12.192), "30x50": (9.144, 15.24), "40x60": (12.192, 18.288)}
@@ -119,8 +121,11 @@ def _candidate(site, outer, edge_line, pw, pd, width, link_width, phase, link_at
             "link": link, "access": access}
 
 
-def _reserve(boundary, cand, need_park, need_amenity):
-    """Use leftover corners first, then whole plots, until park and amenity areas are met."""
+def _reserve(boundary, cand, need_park, need_amenity, favour=None):
+    """Use leftover corners first, then whole plots, until park and amenity areas are met.
+
+    `favour` is (quarter, point): the park is then gathered there instead of far from the public road.
+    """
     plots = list(cand["plots"])
     centres = np.array([(p.centroid.x, p.centroid.y) for p in plots])
     free = boundary.difference(unary_union([cand["network"], *plots]))
@@ -145,6 +150,8 @@ def _reserve(boundary, cand, need_park, need_amenity):
         return chosen
 
     corners.sort(key=lambda g: -g.area)
+    if favour:
+        corners = [g for g in corners if favour[0].contains(g.centroid)]
     park_parts, have = [], 0.0
     for g in corners:
         if have >= need_park:
@@ -152,6 +159,8 @@ def _reserve(boundary, cand, need_park, need_amenity):
         park_parts.append(g)
         have += g.area
     seeds = [(g.centroid.x, g.centroid.y) for g in park_parts[:1]]
+    if favour:
+        seeds = [favour[1], *seeds]
     park_parts += take(need_park, have, seeds, True)
     amenity_parts = take(need_amenity, 0.0, [], False) if need_amenity > 0 else []
 
@@ -290,7 +299,14 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
         return []
     origin = boundary.centroid
     raw = []
-    for angle in _angles(boundary, road_edge):
+    want_vastu = bool(settings.get("vastu"))
+    angles = _angles(boundary, road_edge)
+    if want_vastu:
+        # Roads running true north to south give east and west facing plots.
+        angles += [a for a in (90.0, 0.0) if all(min(abs(a - f), 180 - abs(a - f)) > 4 for f in angles)]
+        quarter = vastu.north_east(boundary)
+        corner = max(boundary.exterior.coords, key=lambda c: c[0] + c[1])
+    for angle in angles:
         turn = 90 - angle
         site = affinity.rotate(inner, turn, origin=origin)
         edge = affinity.rotate(road_edge, turn, origin=origin)
@@ -328,6 +344,11 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
         result["cores"] = {p.wkb: back(c) for p, c in zip(result["plots"], cores)}
         for key in ("roads", "park", "amenity"):
             result[key] = back(result[key])
+        if want_vastu:
+            near = result["roads"].buffer(0.3)
+            result["park_ne"] = vastu.park_share(boundary, result["park"]) >= 0.3
+            faces = [vastu.SCORE.get(vastu.facing(p, near), 0) for p in result["plots"]]
+            result["facing_score"] = sum(faces) / max(1, len(faces))
         result["road_width"], result["link_width"] = width, link_width
         return result
 
@@ -337,10 +358,20 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
         ("Largest park", lambda r: (r["largest_park"], r["count"])),
     ]
     results = []
+    if want_vastu:
+        # Most well-facing plots, with the park in the north-east and at least nine tenths of the plots.
+        def best_vastu(r):
+            most = max((x["count"] for x in results), default=0)
+            return (r["count"] >= 0.9 * most, r["park_ne"], round(r["facing_score"] * r["count"], 1), r["count"])
+        rankings = [("Best Vastu", best_vastu), *rankings[:2]]
     for cand in shortlist:
         site = affinity.rotate(boundary, cand["turn"], origin=origin)
+        favour = None
+        if want_vastu:
+            turned = lambda g: affinity.rotate(g, cand["turn"], origin=origin)
+            favour = (turned(quarter), turned(Point(corner)).coords[0])
         plots, _, park, amenity = _reserve(site, cand, site.area * settings["park_pct"] / 100,
-                                           site.area * settings["amenity_pct"] / 100)
+                                           site.area * settings["amenity_pct"] / 100, favour)
         if not plots:
             continue
         roads = _trim_roads(cand, plots, [park, amenity], width)

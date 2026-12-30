@@ -13,7 +13,7 @@ import type { Earthwork, Option, Plan, Settings, Site, Plot } from "./types";
 
 const START: Settings = {
   plot_size: "30x40", road_width: 9, park_pct: 10, amenity_pct: 5, edge_gap: 1,
-  slope_pct: 0.5, max_depth: 2, bulking: 1.15, road_edge: null, fill_leftover: true,
+  slope_pct: 0.5, max_depth: 2, bulking: 1.15, road_edge: null, fill_leftover: true, vastu: false,
   topsoil_m: 0.15, above_road: 0.15, road_level: null, flood_level: null, rain_mm: 50, level_choice: "road",
 };
 /** Settings that change the ground only, so plot changes stay. */
@@ -266,6 +266,15 @@ export default function App() {
               <button key={v} className={settings.plot_size === v ? "on" : ""} onClick={() => set("plot_size", v)}>{v.replace("x", " × ")}</button>)}</div>
             <label className="check"><input type="checkbox" checked={settings.fill_leftover} onChange={(e) => set("fill_leftover", e.target.checked)} />Use leftover land for odd and small plots</label>
             {option && <p className="hint">Corner plots: {option.plots.filter((p) => p.corner).length}. Odd-shaped plots: {option.plots.filter((p) => p.odd).length}. Corner plots usually sell for more.</p>}
+            <h2>Vastu</h2>
+            <label className="check"><input type="checkbox" checked={settings.vastu} onChange={(e) => set("vastu", e.target.checked)} />Plan by Vastu</label>
+            {option?.vastu ? <>
+              <p className="score"><b>{option.vastu.score}</b> out of 100</p>
+              <div className="sitecheck">{option.vastu.items.map((c) => (
+                <details key={c.title} className={c.ok ? "ok" : "act"}><summary><i>{c.ok ? "✓" : "!"}</i>{c.title}</summary><p>{c.text}</p></details>
+              ))}</div>
+              <p className="hint">Vastu is a traditional preference and consultants differ. Levelling, rain drains and sewage still follow the ground.</p>
+            </> : <p className="hint">Turns plots towards east and north, and places park, water and power by direction.</p>}
             <h2>Rules</h2>
             <Num label="Road width" unit="m" value={settings.road_width} min={6} max={18} step={0.5} onChange={(v) => set("road_width", v)} />
             <Num label="Park" unit="%" value={settings.park_pct} min={0} max={30} step={1} onChange={(v) => set("park_pct", v)} />
@@ -387,7 +396,7 @@ export default function App() {
       {(busy || error || plan?.message) && <div className={error || plan?.message ? "toast error" : "toast"}>{error || plan?.message || `${busy}…`}</div>}
       {plan && settings.road_edge === null && <RoadPicker key={site.id} site={site} guess={edge} name={side} onPick={(n) => set("road_edge", n)} />}
       {current && <div className="plotmenu">
-        <header><b>Plot {current.no}</b><span>{fmt(current.sqft)} sq ft{currentUse ? ` · now ${currentUse === "empty" ? "empty" : currentUse}` : ""}</span><button onClick={() => setPicked(null)}>×</button></header>
+        <header><b>Plot {current.no}</b><span>{fmt(current.sqft)} sq ft{current.faces ? ` · faces ${current.faces.toLowerCase()}` : ""}{currentUse ? ` · now ${currentUse === "empty" ? "empty" : currentUse}` : ""}</span><button onClick={() => setPicked(null)}>×</button></header>
         <div>
           <button className="button" onClick={() => editPlot(current.no, "park")}>Make park</button>
           <button className="button" onClick={() => editPlot(current.no, "amenity")}>Make amenity</button>

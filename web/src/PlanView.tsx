@@ -109,7 +109,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
                 </>}
                 <circle cx={x} cy={-y} r={1.5} fill={INK.land} {...line(0.7)} />
                 <text x={x} y={-y} fontSize={1.6} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill={INK.ink}>{p.no}</text>
-                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{`${plotFeet(p)[0]}' × ${plotFeet(p)[1]}'${p.odd ? " +" : ""}`}</text>}
+                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{`${plotFeet(p)[0]}' × ${plotFeet(p)[1]}'${p.odd ? " +" : ""}${option.vastu && p.faces ? ` · ${p.faces[0]}` : ""}`}</text>}
               </g>
             );
           })}
@@ -138,7 +138,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
         {option && <ul className="legend">
           {LEGEND.map(([name, mark]) => <li key={name}><svg viewBox="0 0 16 10">{mark}</svg>{name}</li>)}
         </ul>}
-        {plot && <div className="readout"><b>Plot {plot.no}</b>{fmt(plot.sqft)} sq ft · {fmt(plot.sqft / 10.7639, 1)} m²</div>}
+        {plot && <div className="readout"><b>Plot {plot.no}</b>{fmt(plot.sqft)} sq ft · {fmt(plot.sqft / 10.7639, 1)} m²{plot.faces ? ` · faces ${plot.faces.toLowerCase()}` : ""}</div>}
       </div>
       <div className="titleblock">
         <div><small>Proposed layout plan</small><b>{site.name}</b></div>
@@ -150,8 +150,8 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
   );
 }
 
-const UTILITY_FILL: Record<string, string> = { club: "#d39378", cabin: "#d39378", transformer: "#ecd08a", tank: "#b5d4e6", stp: "#b9cdc4", play: "#eed3ae" };
-const UTILITY_CODE: Record<string, string> = { club: "CLUB", cabin: "SEC", transformer: "TC", tank: "OHT", stp: "STP", play: "PLAY" };
+const UTILITY_FILL: Record<string, string> = { club: "#d39378", cabin: "#d39378", transformer: "#ecd08a", tank: "#b5d4e6", stp: "#b9cdc4", play: "#eed3ae", sump: "#8fc1dd" };
+const UTILITY_CODE: Record<string, string> = { club: "CLUB", cabin: "SEC", transformer: "TC", tank: "OHT", stp: "STP", play: "PLAY", sump: "SUMP" };
 
 /** Wall, gates, drains, pipes, lights and utility structures. */
 function Services({ option, px }: { option: Option; px: number }) {
