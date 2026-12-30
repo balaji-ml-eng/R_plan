@@ -64,8 +64,10 @@ def load_files(uploads: list[UploadFile] = File(...), epsg: int | None = Form(No
                 kind = "dsm"
             elif ext in (".tif", ".tiff") and ("dtm" in low or "dem" in low):
                 kind = "dtm"
+            elif ext in (".tif", ".tiff") and "ortho" in low:
+                kind = "ortho"
             elif ext in (".tif", ".tiff"):
-                raise HTTPException(422, f"{name}: put 'dtm' or 'dsm' in the file name. Ortho images are not supported yet.")
+                raise HTTPException(422, f"{name}: put 'dtm', 'dsm' or 'ortho' in the file name.")
             else:
                 raise HTTPException(422, f"{name}: this file type is not supported.")
             if kind in found:

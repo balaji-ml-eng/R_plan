@@ -36,12 +36,13 @@ These are planning positions for budgeting and discussion, not engineering desig
 | Ground | DTM GeoTIFF with "dtm" or "dem" in the name, or LAZ/LAS |
 | Coordinate system | A LAZ/LAS file without one needs its EPSG code, typed in the box that appears |
 | Surface | DSM GeoTIFF with "dsm" in the name. Optional. |
+| Aerial photo | RGB GeoTIFF with "ortho" in the name, laid over the ground in 3D. Optional. Save ECW as GeoTIFF first. |
 
 Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.
 
 ## Not built yet
 
-- Ortho image background
+- Aerial photo under the 2D plan, and reading ECW directly
 - Drawing or dragging roads and plots by hand, PDF report
 - Ramps between levelled steps
 - Planning authority rule presets: park, amenity and road values are editable settings, not verified rules

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { makeField, sample, type Field } from "./field";
@@ -29,7 +29,25 @@ interface Model {
   field: Field;
 }
 
-function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number): Model {
+/** The colour of the aerial photo at a point on the land. */
+function photoColours(site: Site, photo: HTMLImageElement | null) {
+  const p = site.photo;
+  if (!p || !photo) return null;
+  const c = document.createElement("canvas");
+  c.width = photo.width;
+  c.height = photo.height;
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(photo, 0, 0);
+  const { data } = ctx.getImageData(0, 0, c.width, c.height);
+  return (x: number, y: number, out: THREE.Color) => {
+    const i = Math.min(c.width - 1, Math.max(0, Math.floor(((x - p.x0) / (p.x1 - p.x0)) * c.width)));
+    const j = Math.min(c.height - 1, Math.max(0, Math.floor(((p.y1 - y) / (p.y1 - p.y0)) * c.height)));
+    const k = (j * c.width + i) * 4;
+    return out.setRGB(data[k] / 255, data[k + 1] / 255, data[k + 2] / 255, THREE.SRGBColorSpace);
+  };
+}
+
+function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number, photo: HTMLImageElement | null): Model {
   const f = makeField(site, earth);
   const fr = frameOf(f);
   const group = new THREE.Group();
@@ -50,7 +68,7 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     return m;
   };
   const depth = earth?.max_depth_m ?? 1;
-  const survey = drape(groundTexture(f, site, "survey", layers.contours, depth), { transparent: false, alphaTest: 0.5 });
+  const survey = drape(groundTexture(f, site, "survey", layers.contours, depth, photo), { transparent: false, alphaTest: 0.5 });
   const soil = drape(groundTexture(f, site, "soil", false, depth), { polygonOffset: true, polygonOffsetFactor: -1, depthWrite: false });
   const cutfill = layers.cutfill && earth ? drape(groundTexture(f, site, "cutfill", false, depth), { polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false }) : null;
   const plan = option ? drape(planTexture(f, site, option), { polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }) : null;
@@ -93,12 +111,15 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
         const h = f.objects[j * f.cols + i], x = f.x0 + i * f.step, y = f.y0 + j * f.step;
         if (h > 0.6 && inside(site.boundary, x, y)) cells.push([x, y, h]);
       }
-    const blocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: "#5f7d3e", flatShading: true }), cells.length);
-    const m = new THREE.Matrix4();
+    const blocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: "#ffffff", flatShading: true }), cells.length);
+    const colourAt = photoColours(site, photo);
+    const m = new THREE.Matrix4(), colour = new THREE.Color();
     cells.forEach(([x, y, h], n) => {
       const g = sample(f, f.ground, x, y);
-      m.makeScale(f.step * 1.5, h * stretch, f.step * 1.5).setPosition(at(x, y, g).add(new THREE.Vector3(0, (h * stretch) / 2, 0)));
+      // Real heights: only the ground is exaggerated, or trees turn into spikes.
+      m.makeScale(f.step * 2.4, h, f.step * 2.4).setPosition(at(x, y, g).add(new THREE.Vector3(0, h / 2, 0)));
       blocks.setMatrixAt(n, m);
+      blocks.setColorAt(n, colourAt?.(x, y, colour) ?? colour.set("#5f7d3e"));
     });
     blocks.castShadow = true;
     standing.add(blocks);
@@ -297,9 +318,19 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
   }, []);
 
   const { site, earth, option, layers, stretch, stage } = props;
+  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    setPhoto(null);
+    if (!site.photo) return;
+    const image = new Image();
+    image.onload = () => setPhoto(image);
+    image.src = site.photo.url;
+    return () => { image.onload = null; };
+  }, [site]);
+
   useEffect(() => {
     const w = world.current!;
-    const model = build(site, earth, option, layers, stretch);
+    const model = build(site, earth, option, layers, stretch, photo);
     w.model = model;
     w.scene.background = new THREE.Color(INK.sky);
     w.scene.add(model.group);
@@ -330,7 +361,7 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
       floor.geometry.dispose();
       floor.material.dispose();
     };
-  }, [site, earth, option, layers, stretch, props.theme]);
+  }, [site, earth, option, layers, stretch, props.theme, photo]);
 
   useEffect(() => { if (world.current) world.current.dirty = true; }, [stage]);
 

@@ -78,8 +78,8 @@ export default function Home({ onLoad, onSample, busy }: { onLoad: () => void; o
   const to = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
   const start = (
     <div className="row">
-      <button className="cta" onClick={onLoad}>Load land data</button>
-      <button className="cta ghost" onClick={onSample} disabled={busy}>Try with sample land</button>
+      <button className="cta" onClick={onSample} disabled={busy}>Try with sample land</button>
+      <button className="cta ghost" onClick={onLoad}>Load land data</button>
     </div>
   );
   return (
@@ -169,9 +169,38 @@ export default function Home({ onLoad, onSample, busy }: { onLoad: () => void; o
       </section>
 
       <footer>
-        <h2>Bring the survey of your land.</h2>
-        {start}
-        <span>Aakar · Land development planning</span>
+        <div className="ask">
+          <h2>Bring the survey of your land.</h2>
+          <p>Or see the whole result first on the built-in sample land.</p>
+          {start}
+        </div>
+        <div className="base">
+          <div>
+            <h4>Files you bring</h4>
+            <ul>
+              <li>Boundary: KML or GeoJSON</li>
+              <li>Ground: DTM GeoTIFF, or LAZ / LAS</li>
+              <li>Surface: DSM (optional)</li>
+            </ul>
+          </div>
+          <div>
+            <h4>What you get</h4>
+            <ul>
+              <li>Layout drawing as DXF for CAD</li>
+              <li>Layout as GeoJSON</li>
+              <li>Area schedule and cost estimate</li>
+            </ul>
+          </div>
+          <div>
+            <h4>On this page</h4>
+            <ul>
+              <li><button onClick={to("how")}>How it works</button></li>
+              <li><button onClick={to("drawing")}>The drawing</button></li>
+              <li><button onClick={to("inside")}>What is planned</button></li>
+            </ul>
+          </div>
+          <span>Aakar · Land development planning</span>
+        </div>
       </footer>
     </main>
   );

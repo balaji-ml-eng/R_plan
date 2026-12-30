@@ -8,6 +8,8 @@ export interface Terrain {
 export interface Site {
   id: string; name: string; geo: { lon: number; lat: number; dlon: number; dlat: number }; boundary: Pt[]; edges: Pt[][]; default_edge: number;
   area_sqm: number; acres: number; sources: string[]; notes: string[]; terrain: Terrain | null;
+  /** Aerial photo of the land, north up, placed in local metres. */
+  photo: { url: string; x0: number; y0: number; x1: number; y1: number } | null;
 }
 export interface Plot { no: number; rings: Rings; sqft: number }
 export interface Edited extends Plot { to: "park" | "amenity" | "empty" }

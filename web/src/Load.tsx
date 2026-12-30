@@ -9,6 +9,7 @@ function role(name: string) {
   if (ext === "laz" || ext === "las") return "Point cloud";
   if ((ext === "tif" || ext === "tiff") && low.includes("dsm")) return "Surface (DSM)";
   if ((ext === "tif" || ext === "tiff") && (low.includes("dtm") || low.includes("dem"))) return "Ground (DTM)";
+  if ((ext === "tif" || ext === "tiff") && low.includes("ortho")) return "Aerial photo";
   return null;
 }
 
@@ -36,7 +37,7 @@ export default function Load({ files, setFiles, epsg, setEpsg, progress, error, 
         onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); add(e.dataTransfer.files); }}>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4" /></svg>
         <b>Drop your land files here</b>
-        <span>or click to choose: KML, DTM, DSM, LAZ</span>
+        <span>or click to choose: KML, DTM, DSM, LAZ, ortho</span>
         <input type="file" multiple hidden accept=".kml,.geojson,.json,.tif,.tiff,.laz,.las" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
       </label>
       <div className="needs">
@@ -52,7 +53,7 @@ export default function Load({ files, setFiles, epsg, setEpsg, progress, error, 
           </li>
         ))}
       </ul>}
-      {roles.some((r) => !r) && <p className="note">Put “dtm” or “dsm” in a GeoTIFF file name. Ortho images are not supported yet.</p>}
+      {roles.some((r) => !r) && <p className="note">Put “dtm”, “dsm” or “ortho” in a GeoTIFF file name. ECW photos must be saved as GeoTIFF first.</p>}
       {has("Point cloud") && <label className="epsg">Coordinate system of the point cloud (EPSG)
         <input inputMode="numeric" value={epsg} onChange={(e) => setEpsg(e.target.value.replace(/\D/g, ""))} placeholder="only if the file has none" />
       </label>}

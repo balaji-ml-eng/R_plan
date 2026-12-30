@@ -1,6 +1,7 @@
 """Read survey files into one metric (UTM) frame."""
 from __future__ import annotations
 
+import base64
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -8,6 +9,9 @@ from pathlib import Path
 import laspy
 import numpy as np
 import rasterio
+import shapely
+from rasterio.io import MemoryFile
+from rasterio.warp import Resampling, reproject
 from pyproj import CRS, Transformer
 from scipy import ndimage
 from shapely.geometry import Polygon
@@ -104,6 +108,36 @@ def read_raster(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray) ->
     if covered < 0.9:
         raise InputError(f"{path.name} covers only {covered:.0%} of the boundary. Check that both files are for the same land.")
     return _fill_gaps(z)
+
+
+def read_photo(path: Path, polygon: Polygon, origin, utm: CRS) -> dict:
+    """Cut the aerial photo to the land, north up, as a JPEG the browser can lay over the ground."""
+    minx, miny, maxx, maxy = polygon.bounds
+    pad = 0.04 * max(maxx - minx, maxy - miny)
+    x0, y0, x1, y1 = minx - pad, miny - pad, maxx + pad, maxy + pad
+    size = max(0.05, max(x1 - x0, y1 - y0) / 2048)
+    width, height = int(np.ceil((x1 - x0) / size)), int(np.ceil((y1 - y0) / size))
+    x1, y0 = x0 + width * size, y1 - height * size
+    to_grid = rasterio.transform.from_origin(x0 + origin[0], y1 + origin[1], size, size)
+    with rasterio.open(path) as ds:
+        if ds.crs is None:
+            raise InputError(f"{path.name} has no coordinate system. Export it with one.")
+        if ds.count < 3 or ds.dtypes[0] != "uint8":
+            raise InputError(f"{path.name} is not a colour photo. Export the ortho as an 8-bit RGB GeoTIFF.")
+        image = np.zeros((3, height, width), dtype="uint8")
+        for band in range(3):
+            reproject(rasterio.band(ds, band + 1), image[band], dst_transform=to_grid, dst_crs=utm, resampling=Resampling.average)
+    # Black means the photo has nothing there.
+    cols, rows = np.meshgrid(np.arange(width), np.arange(height))
+    land = shapely.contains_xy(polygon, x0 + (cols + 0.5) * size, y1 - (rows + 0.5) * size)
+    covered = image.any(axis=0)[land].mean()
+    if covered < 0.9:
+        raise InputError(f"{path.name} covers only {covered:.0%} of the boundary. Check that both files are for the same land.")
+    with MemoryFile() as memory:
+        with memory.open(driver="JPEG", width=width, height=height, count=3, dtype="uint8", quality=88) as out:
+            out.write(image)
+        data = base64.b64encode(memory.read()).decode()
+    return {"url": f"data:image/jpeg;base64,{data}", "x0": x0, "y0": y0, "x1": x1, "y1": y1}
 
 
 def read_point_cloud(path: Path, grid: Grid, origin, utm: CRS, inside: np.ndarray, epsg: int | None = None):

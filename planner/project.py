@@ -33,10 +33,11 @@ class Site:
     sources: list[str]
     notes: list[str]
     cache: dict = field(default_factory=dict)
+    photo: dict | None = None
 
 
 def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | None = None,
-              laz: Path | None = None, epsg: int | None = None) -> Site:
+              laz: Path | None = None, epsg: int | None = None, ortho: Path | None = None) -> Site:
     ring = files.read_boundary(boundary)
     utm = files.utm_for(*ring[0])
     to_utm = Transformer.from_crs(4326, utm, always_xy=True)
@@ -71,9 +72,13 @@ def load_site(name: str, boundary: Path, dtm: Path | None = None, dsm: Path | No
     if dsm:
         surface = files.read_raster(dsm, grid, origin, utm, inside)
         sources.append(dsm.name)
+    photo = None
+    if ortho:
+        photo = files.read_photo(ortho, polygon, origin, utm)
+        sources.append(ortho.name)
     if ground is None:
         notes.append("No DTM or LAZ was given, so levelling was skipped. Only the layout is shown.")
-    return Site(name, polygon, origin, utm, edges, default_edge, grid, inside, ground, surface, sources, notes)
+    return Site(name, polygon, origin, utm, edges, default_edge, grid, inside, ground, surface, sources, notes, photo=photo)
 
 
 def _sample_grid(site: Site, values: np.ndarray, columns: int = 120) -> list:
@@ -103,6 +108,7 @@ def describe(site: Site) -> dict:
         "sources": site.sources,
         "notes": site.notes,
         "terrain": None,
+        "photo": site.photo,
     }
     if site.ground is not None:
         z = site.ground[site.inside]

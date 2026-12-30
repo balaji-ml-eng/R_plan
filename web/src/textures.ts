@@ -44,7 +44,7 @@ function speckle(ctx: CanvasRenderingContext2D, w: number, h: number, count: num
   }
 }
 
-export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "cutfill", contours: boolean, depth: number) {
+export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "cutfill", contours: boolean, depth: number, photo: HTMLImageElement | null = null) {
   const fr = frameOf(f);
   const { c, ctx, X, Y } = surface(fr, site.boundary);
   const image = document.createElement("canvas");
@@ -74,13 +74,17 @@ export function groundTexture(f: Field, site: Site, mode: "survey" | "soil" | "c
     }
   small.putImageData(data, 0, 0);
   ctx.drawImage(image, 0, 0, c.width, c.height);
-  if (mode !== "cutfill") speckle(ctx, c.width, c.height, 14000, 7);
+  // The survey stage shows the land as it was photographed.
+  const real = mode === "survey" && photo && site.photo;
+  if (real) ctx.drawImage(photo, X(site.photo!.x0), Y(site.photo!.y1), (site.photo!.x1 - site.photo!.x0) * fr.k, (site.photo!.y1 - site.photo!.y0) * fr.k);
+  else if (mode !== "cutfill") speckle(ctx, c.width, c.height, 14000, 7);
 
   if (contours && f.high > f.low) {
     // Marching squares over the survey ground, one line every 0.25 m.
     ctx.lineWidth = 2;
     for (let level = Math.ceil(f.low * 4) / 4; level <= f.high; level += 0.25) {
-      ctx.strokeStyle = Math.abs(level - Math.round(level)) < 0.01 ? "rgba(92,72,45,0.75)" : "rgba(92,72,45,0.38)";
+      const major = Math.abs(level - Math.round(level)) < 0.01;
+      ctx.strokeStyle = real ? `rgba(255,250,235,${major ? 0.6 : 0.25})` : `rgba(92,72,45,${major ? 0.75 : 0.38})`;
       ctx.beginPath();
       for (let j = 0; j < f.rows - 1; j++)
         for (let i = 0; i < f.cols - 1; i++) {
