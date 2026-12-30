@@ -6,3 +6,7 @@ sample_land/
 projects/
 *.log
 .env
+
+film/assets/
+film/frames/
+film/stills/

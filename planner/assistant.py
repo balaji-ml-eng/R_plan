@@ -7,6 +7,8 @@ import re
 
 import httpx
 
+from . import layout
+
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 
@@ -49,9 +51,9 @@ def rules(text: str, context: dict) -> list[dict] | None:
         else:
             return None
         return [{"type": "plot", "no": n, "to": to} for n in numbers]
-    size = re.search(r"(30|40)\s*(?:x|×|\*|by)\s*(40|50|60)", t)
-    if size:
-        actions.append({"type": "set", "key": "plot_size", "value": f"{size.group(1)}x{size.group(2)}"})
+    sizes = [f"{w}x{d}" for w, d in re.findall(r"(?<!\d)(\d{2,3})\s*(?:x|×|\*|by)\s*(\d{2,3})(?!\d)", t)]
+    if sizes and layout.plot_sizes(",".join(sizes)):
+        actions.append({"type": "set", "key": "plot_size", "value": ",".join(sizes)})
     for key, word in (("road_width", r"road|street"), ("park_pct", r"park"), ("amenity_pct", r"amenity")):
         unit = r"(?:m\b|metre|meter)" if key == "road_width" else r"(?:%|percent)"
         found = (re.search(rf"(?:{word})\D{{0,25}}?(\d+(?:\.\d+)?)\s*{unit}", t)
@@ -75,7 +77,7 @@ def ask_model(text: str, context: dict) -> list[dict]:
     system = (
         "You control a plotted land layout tool. Turn the request into JSON "
         '{"actions":[...],"reply":"short answer"}. Allowed actions: '
-        '{"type":"set","key":"plot_size","value":"30x40|30x50|40x60"}; '
+        '{"type":"set","key":"plot_size","value":"frontage x depth in feet like 30x40, several joined by commas"}; '
         '{"type":"set","key":"road_width|park_pct|amenity_pct|edge_gap|slope_pct|max_depth","value":number}; '
         '{"type":"road_side","value":"north|south|east|west"}; '
         '{"type":"plot","no":number,"to":"park|amenity|empty|plot"}; '
@@ -97,7 +99,7 @@ def check(actions: list, context: dict) -> tuple[list[dict], list[str]]:
         if not isinstance(a, dict):
             continue
         kind, key, value = a.get("type"), a.get("key"), a.get("value")
-        if kind == "set" and key == "plot_size" and value in ("30x40", "30x50", "40x60"):
+        if kind == "set" and key == "plot_size" and layout.plot_sizes(value):
             good.append({"type": "set", "key": key, "value": value})
             said.append(f"Plot size set to {value} ft.")
         elif kind == "set" and key == "vastu" and isinstance(value, bool):

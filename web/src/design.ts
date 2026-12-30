@@ -72,7 +72,7 @@ export function treesOf(option: Option): Tree[] {
       }
   }
   option.plots.forEach((plot, i) => {
-    const h = i % 2 ? null : houseOf(plot, option.roads);
+    const h = i % 2 ? null : houseOf(plot, [...option.roads, ...option.front]);
     if (!h) return;
     const [ux, uy] = h.front, out = h.d / 2 + 1.1, side = h.w / 2 - 0.6;
     trees.push({ x: h.x + ux * out - uy * side, y: h.y + uy * out + ux * side, r: 0.95, seed: noise(plot.no, i) });

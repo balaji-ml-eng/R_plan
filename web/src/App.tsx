@@ -351,8 +351,12 @@ export default function App() {
 
           {panel === "design" && <>
             <h2>Plot size, feet</h2>
-            <div className="seg">{["30x40", "30x50", "40x60"].map((v) =>
-              <button key={v} className={settings.plot_size === v ? "on" : ""} onClick={() => set("plot_size", v)}>{v.replace("x", " × ")}</button>)}</div>
+            {option && !option.roads.length && <p className="note">These plots open straight onto the public road, so no road is made inside the land. Check that your local authority allows this.</p>}
+            <PlotSizes value={settings.plot_size} onChange={(v) => set("plot_size", v)} />
+            {option && <ul className="mix">{option.mix.map((m) => <li key={m.size}><span>{m.size.replace("x", " × ")}</span><b>{m.count}</b></li>)}
+              <li><span>Other sizes</span><b>{option.count - option.mix.reduce((sum, m) => sum + m.count, 0)}</b></li></ul>}
+            {option && !option.roads.length && !option.mix.some((m) => m.count) && <p className="note">These plots run from the road to the back, so no ground is left unsold. Pick Most plots below to see your exact size.</p>}
+            {option?.roads.length && option.mix.some((m) => !m.count) ? <p className="note">A size with 0 plots does not fit together with the others on this land. Try fewer sizes, or a narrower road.</p> : null}
             <label className="check"><input type="checkbox" checked={settings.fill_leftover} onChange={(e) => set("fill_leftover", e.target.checked)} />Use leftover land for odd and small plots</label>
             {option && <p className="hint">Corner plots: {option.plots.filter((p) => p.corner).length}. Odd-shaped plots: {option.plots.filter((p) => p.odd).length}. Corner plots usually sell for more.</p>}
             <h2>Vastu</h2>
@@ -524,6 +528,37 @@ const SWATCH = [INK.plot, INK.road, INK.park, INK.amenity, "#fff"];
 
 /** Compass name of the side of the land an edge is on. The boundary runs anticlockwise. */
 /** Size shown for a plot; odd ones are larger than their rectangle. */
+const SIZES = ["20x30", "20x40", "30x40", "30x50", "30x60", "40x60", "50x80"];
+const MOST_SIZES = 4;
+
+/** Choose one or several plot sizes, in feet: the common ones, or one typed in. */
+function PlotSizes({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const chosen = value.split(",");
+  const [wide, setWide] = useState("");
+  const [deep, setDeep] = useState("");
+  const own = `${wide}x${deep}`;
+  const fits = +wide >= 15 && +wide <= 100 && +deep >= 20 && +deep <= 120;
+  const toggle = (size: string) => {
+    const next = chosen.includes(size) ? chosen.filter((s) => s !== size) : [...chosen, size];
+    if (next.length && next.length <= MOST_SIZES) onChange(next.join(","));
+  };
+  return (<>
+    <div className="sizes">{[...SIZES, ...chosen.filter((s) => !SIZES.includes(s))].map((v) =>
+      <button key={v} className={chosen.includes(v) ? "on" : ""} aria-pressed={chosen.includes(v)}
+        disabled={!chosen.includes(v) && chosen.length >= MOST_SIZES} onClick={() => toggle(v)}>{v.replace("x", " × ")}</button>)}</div>
+    <form className="own" onSubmit={(e) => {
+      e.preventDefault();
+      if (fits && !chosen.includes(own) && chosen.length < MOST_SIZES) { toggle(own); setWide(""); setDeep(""); }
+    }}>
+      <input type="number" aria-label="Width in feet" placeholder="Width" value={wide} onChange={(e) => setWide(e.target.value)} />
+      <span>×</span>
+      <input type="number" aria-label="Depth in feet" placeholder="Depth" value={deep} onChange={(e) => setDeep(e.target.value)} />
+      <button disabled={!fits || chosen.length >= MOST_SIZES}>Add size</button>
+    </form>
+    <p className="hint">Pick up to {MOST_SIZES} sizes to mix them in one layout.</p>
+  </>);
+}
+
 function plotSize(p: Plot) {
   const [w, d] = plotFeet(p);
   return `${p.odd ? "Odd, about " : ""}${w} × ${d} ft`;

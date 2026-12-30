@@ -109,7 +109,9 @@ def projects():
 @app.post("/api/save/{key}")
 def save_project(key: str, body: dict):
     site = _site(key)
-    pid = store.save(body.get("id"), str(body.get("name") or site.name), SOURCES[key], body.get("state") or {})
+    state = body.get("state") or {}
+    pid = store.save(body.get("id"), str(body.get("name") or site.name), SOURCES[key], state,
+                     project.frozen_layout(site, state.get("settings") or {}))
     return {"id": pid}
 
 
@@ -122,6 +124,7 @@ def open_project(pid: str):
         raise
     except Exception as exc:
         raise HTTPException(422, f"The saved files could not be read: {exc}") from exc
+    project.restore_layout(site, record.get("layout"))
     loaded = _register(site, found, record["epsg"], record["sample"])
     return {**loaded, "project": pid, "saved": record["state"]}
 

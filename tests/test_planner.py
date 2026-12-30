@@ -36,7 +36,7 @@ class LayoutTests(unittest.TestCase):
                     self.assertTrue(o["passed"], o["checks"])
                     # No road may be thinner than the chosen width (slanted mouths excepted).
                     core = o["roads"].buffer(-4.3, join_style=2).buffer(4.3, join_style=2)
-                    self.assertLess(o["roads"].difference(core).area, 0.03 * o["roads"].area)
+                    self.assertLessEqual(o["roads"].difference(core).area, 0.03 * o["roads"].area)
                     for i, p in enumerate(o["plots"]):
                         self.assertTrue(land.buffer(0.1).contains(p))
                         self.assertLess(p.intersection(o["park"]).area, 0.5)
@@ -154,6 +154,36 @@ class CommandTests(unittest.TestCase):
             self.assertTrue(p.buffer(0.1).contains(filled["cores"][p.wkb]))
             self.assertTrue(all(p.intersection(q).area < 0.5 for q in filled["plots"][n + 1:]))
 
+    def test_small_land_sells_along_the_public_road(self):
+        land = Polygon([(0, 0), (32, 0), (32, 25), (0, 25)])
+        road = LineString(land.exterior.coords[:2])
+        best = layout.design_layouts(land, road, dict(project.DEFAULTS))[0]
+        self.assertTrue(best["passed"], best["checks"])
+        self.assertTrue(best["roads"].is_empty)
+        self.assertGreaterEqual(best["count"], 3)
+        self.assertGreaterEqual(best["saleable_sqm"], 0.6 * land.area)
+        self.assertGreaterEqual(best["park"].area, 0.1 * land.area - 0.5)
+        for i, p in enumerate(best["plots"]):
+            self.assertLess(p.distance(road), project.DEFAULTS["edge_gap"] + 0.1)
+            self.assertTrue(all(p.intersection(q).area < 0.5 for q in best["plots"][i + 1:]))
+
+    def test_sizes_are_mixed(self):
+        land = Polygon([(0, 0), (100, 0), (100, 90), (0, 90)])
+        road = LineString(land.exterior.coords[:2])
+        # Two sizes of one depth, and a third that needs deeper blocks.
+        for chosen in ("30x40,40x40", "30x40,30x50,20x30"):
+            with self.subTest(chosen):
+                options = layout.design_layouts(land, road, {**project.DEFAULTS, "plot_size": chosen})
+                self.assertTrue(options)
+                for o in options:
+                    self.assertTrue(o["passed"], o["checks"])
+                    for i, p in enumerate(o["plots"]):
+                        self.assertTrue(all(p.intersection(q).area < 0.5 for q in o["plots"][i + 1:]))
+                # Land to sell comes first in the other choices; one of them must still hold every size.
+                self.assertTrue(any(all(m["count"] > 0 for m in o["mix"]) for o in options), [o["mix"] for o in options])
+                print(f"  {chosen}: {[m['count'] for m in options[0]['mix']]}")
+        self.assertEqual(layout.plot_sizes("30x40,banana"), [])
+
     def test_vastu(self):
         land = Polygon([(0, 0), (90, 0), (90, 80), (0, 80)])
         road = LineString(land.exterior.coords[:2])
@@ -211,6 +241,38 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(store.listing(), [])
             finally:
                 store.ROOT = kept
+
+    def test_saved_layout_stays_the_same(self):
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        folder = Path(made.name)
+        sample.write(folder)
+        with tempfile.TemporaryDirectory() as tmp:
+            files_of = {"boundary": folder / "boundary.kml", "dtm": folder / "dtm.tif"}
+            site = project.load_site("Land", **files_of)
+            first = project.plan(site, {"plot_size": "30x40,30x50"})
+            kept, store.ROOT = store.ROOT, Path(tmp) / "projects"
+            try:
+                frozen = project.frozen_layout(site, first["settings"])
+                pid = store.save(None, "Land", {"files": files_of, "epsg": None, "sample": True}, {}, frozen)
+                again = project.load_site("Land", **store.files_of(pid))
+                project.restore_layout(again, store.read(pid)["layout"])
+            finally:
+                store.ROOT = kept
+
+            def forbidden(*_):
+                raise AssertionError("a saved layout was drawn again")
+
+            planner, layout.design_layouts = layout.design_layouts, forbidden
+            try:
+                # Changing how the ground is levelled must not move any plot either.
+                second = project.plan(again, {**first["settings"], "slope_pct": 1.0})
+            finally:
+                layout.design_layouts = planner
+            for a, b in zip(first["options"], second["options"]):
+                self.assertEqual([(p["no"], p["rings"], p["core"]) for p in a["plots"]],
+                                 [(p["no"], p["rings"], p["core"]) for p in b["plots"]])
+                self.assertEqual(a["mix"], b["mix"])
 
     def test_ramps_are_gentle(self):
         land = Polygon([(0, 0), (40, 0), (40, 60), (0, 60)])

@@ -1,6 +1,6 @@
 import "@fontsource/cormorant-garamond/300.css";
+import "@fontsource/cormorant-garamond/300-italic.css";
 import "@fontsource/cormorant-garamond/400.css";
-import "@fontsource/cormorant-garamond/400-italic.css";
 import { useEffect, useRef, useState } from "react";
 
 /** The chapters of the film, with the second each one starts. */
@@ -14,12 +14,12 @@ const STEPS: [number, string, string][] = [
 const LENGTH = 24;
 
 const HOW = [
-  ["01", "Read the survey", "scan", "Add the boundary of your land with its ground and surface files. The height of every part of the plot is read, along with what is standing on it.",
-    ["KML or GeoJSON boundary", "DTM GeoTIFF, or LAZ / LAS point cloud", "DSM for existing trees and structures"]],
-  ["02", "Level the ground", "level", "The land is levelled before anything is drawn on it. Red is soil to be cut, blue is soil to be filled. The level is set so rain water can drain away, and the choices are compared by cost.",
-    ["Cut, fill and topsoil volumes", "Levels fixed from road and flood height", "Cut and fill sheet for the site team"]],
-  ["03", "Set out the layout", "layout", "Roads, numbered house plots, park and amenity land are drawn to the shape of the plot, in three alternatives you can compare.",
-    ["Most plots, least road, or largest park", "Plot numbers, sizes and areas", "Change it by clicking, or by typing"]],
+  ["Read the survey", "scan", "Add the files of your land. The height of every part of the plot is read, with everything standing on it.",
+    [["Boundary", "KML or GeoJSON"], ["Ground height", "DTM GeoTIFF, or LAZ / LAS point cloud"], ["Trees and buildings", "DSM, if you have it"]]],
+  ["Level the ground", "level", "The ground is levelled first, before any road or plot is drawn. The choices are compared by cost.",
+    [["Soil quantity", "Cut, fill and topsoil, in cubic metres"], ["Rain water", "Levels set from the road and flood height, so water drains away"], ["Site sheet", "Where to cut and where to fill, for your site team"]]],
+  ["Set out the layout", "layout", "Roads, house plots, park and amenity land are fitted to the shape of your plot.",
+    [["Three choices", "Most land to sell, most plots, or all your sizes"], ["Every plot", "Number, size and area"], ["Easy changes", "Click a plot, or type what you want"]]],
 ] as const;
 
 const INSIDE = [
@@ -35,10 +35,10 @@ const INSIDE = [
 const FIGURES = [
   ["0.96", "acres", "Land surveyed"],
   ["16", "plots", "House plots set out"],
-  ["19,203", "sq ft", "Land to sell"],
+  ["20,002", "sq ft", "Land to sell"],
   ["1,503", "m³", "Soil cut"],
   ["1,307", "m³", "Soil filled"],
-  ["10", "%", "Kept as park"],
+  ["13", "%", "Kept as park"],
 ];
 
 /** Fades a section in the first time it is scrolled into view. */
@@ -91,18 +91,21 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
           <button onClick={to("drawing")}>The drawing</button>
           <button onClick={to("inside")}>What is planned</button>
         </span>
-        <button className="cta" onClick={onLoad}>Load land data</button>
+        <div className="end">
+          {saved && <details className="savedmenu"><summary>Saved projects</summary>{saved}</details>}
+          <button className="cta" onClick={onLoad}>Load land data</button>
+        </div>
       </nav>
 
       <header className="hero">
-        <video src="/intro.mp4" poster={still ? "/intro.jpg" : "/before.jpg"} muted loop playsInline autoPlay={!still}
+        <video src={window.innerWidth * window.devicePixelRatio > 2200 ? "/intro-2k.mp4" : "/intro.mp4"} poster={still ? "/intro.jpg" : "/before.jpg"} muted loop playsInline autoPlay={!still}
           onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} />
         <div className="words">
-          <small>Land development planning</small>
           <h1>Where land becomes <em>a neighbourhood.</em></h1>
-          <p>Give it the survey of one piece of land. It levels the ground, then draws the roads, house plots, park and site services.</p>
-          {start}
-          {saved}
+          <div>
+            <p>Give it the survey of one piece of land. It levels the ground, then draws the roads, house plots, park and site services.</p>
+            {start}
+          </div>
         </div>
         <ol>{STEPS.map(([from, name, detail], i) => {
           const end = STEPS[i + 1]?.[0] ?? LENGTH;
@@ -117,7 +120,6 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
 
       <section className="intro">
         <div className="heading reveal">
-          <small>Raw ground to ready plots</small>
           <h2>Drag across the same piece of land, before and after.</h2>
         </div>
         <Compare />
@@ -126,7 +128,6 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
 
       <section className="figures">
         <div className="heading reveal">
-          <small>The sample land, planned</small>
           <h2>One acre, fully worked out.</h2>
         </div>
         <dl className="reveal">{FIGURES.map(([value, unit, label]) => (
@@ -136,16 +137,14 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
       </section>
 
       <section id="how">
-        {HOW.map(([no, title, image, text, points], i) => (
-          <article key={no} className="chapter">
+        {HOW.map(([title, image, text, points], i) => (
+          <article key={title} className="chapter">
             <img src={`/${image}.jpg`} alt={title} loading="lazy" />
             <div className="reveal">
-              <small>How it works</small>
               {i === 0 && <h2>Level the land first. Design it second.</h2>}
-              <b>{no}</b>
               <h3>{title}</h3>
               <p>{text}</p>
-              <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
+              <ul>{points.map(([name, detail]) => <li key={name}><b>{name}</b><span>{detail}</span></li>)}</ul>
             </div>
           </article>
         ))}
@@ -153,7 +152,6 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
 
       <section id="drawing" className="drawing">
         <div className="heading reveal">
-          <small>The drawing</small>
           <h2>A layout sheet you can take to your surveyor and engineer.</h2>
           <p>Plot numbers and dimensions, road widths, site services and their quantities. Download it as DXF for CAD, or as GeoJSON.</p>
         </div>
@@ -162,7 +160,6 @@ export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => 
 
       <section id="inside" className="inside">
         <div className="heading reveal">
-          <small>What is planned</small>
           <h2>More than roads and plots.</h2>
         </div>
         <ul>{INSIDE.map(([name, detail]) => <li key={name} className="reveal"><h3>{name}</h3><p>{detail}</p></li>)}</ul>

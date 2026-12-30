@@ -224,7 +224,7 @@ export function planTexture(f: Field, site: Site, option: Option) {
   ctx.fillRect(0, 0, c.width, c.height);
   option.plots.forEach((p) => {
     paint(p.rings, "#cfc4ae", "#efe9da", 0.14);
-    const h = houseOf(p, option.roads);
+    const h = houseOf(p, [...option.roads, ...option.front]);
     if (!h) return;
     // Lawn behind and beside the house, paved drive in front.
     paint(p.rings, lawn);

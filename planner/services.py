@@ -22,7 +22,7 @@ SUMP = ("sump", "Borewell and water sump", [(3, 3), (2.4, 2.4), (2, 2)], ("park"
 # kind, name, width, depth, where it may stand, what it should be close to
 UTILITIES = [
     ("club", "Club house", [(10, 7), (8, 6), (6, 4)], ("amenity",), "middle"),
-    ("cabin", "Security cabin", [(2.4, 2.4)], ("free",), "gate"),
+    ("cabin", "Security cabin", [(2.4, 2.4), (2, 2)], ("free", "park", "amenity"), "gate"),
     ("transformer", "Transformer yard", [(3.5, 3), (3, 2.5)], ("free", "amenity", "park"), "gate"),
     ("tank", "Overhead water tank", [(5, 5), (4, 4), (3, 3)], ("amenity", "free", "park"), "far"),
     ("stp", "Sewage treatment plant", [(6, 4), (5, 3), (4, 3)], ("free", "amenity", "park"), "low"),
@@ -101,6 +101,9 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None, vast
         at = road_edge.interpolate(along)
         gates.append({"x": at.x, "y": at.y, "angle": math.radians(angle), "width": width})
     opening = unary_union([Point(g["x"], g["y"]).buffer(g["width"] / 2 + 0.3) for g in gates])
+    if roads.is_empty:
+        # Every plot opens onto the public road, so that side has no compound wall.
+        opening = road_edge.buffer(option["gap"] + 1.6)
     wall = _lines(land.buffer(-0.25, join_style=2).exterior.difference(opening))
 
     entry = Point(gates[0]["x"], gates[0]["y"]) if gates else road_edge.centroid

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+import shapely.wkb
 from scipy.ndimage import distance_transform_edt
 from pyproj import CRS, Transformer
 from shapely.geometry import LineString, Point, Polygon, mapping
@@ -155,8 +156,11 @@ def describe(site: Site) -> dict:
 
 def _clean(settings: dict) -> dict:
     s = {**DEFAULTS, **{k: v for k, v in settings.items() if k in DEFAULTS and v is not None}}
-    if s["plot_size"] not in layout.PLOT_SIZES:
-        raise files.InputError("Unknown plot size.")
+    chosen = layout.plot_sizes(s["plot_size"])
+    if not chosen:
+        raise files.InputError(f"Choose up to {layout.MOST_SIZES} plot sizes, each like 30x40: "
+                               "15 to 100 ft wide and 20 to 120 ft deep.")
+    s["plot_size"] = ",".join(name for name, _, _ in chosen)
     limits = {"road_width": (6, 24), "park_pct": (0, 30), "amenity_pct": (0, 20), "edge_gap": (0, 6),
               "slope_pct": (0, 3), "max_depth": (0.5, 6), "bulking": (1, 1.5),
               "topsoil_m": (0, 0.5), "above_road": (0, 1.5), "rain_mm": (10, 200)}
@@ -168,6 +172,50 @@ def _clean(settings: dict) -> dict:
     if s["level_choice"] not in grading.CHOICES:
         raise files.InputError("Unknown levelling choice.")
     return s
+
+
+# The settings that decide where roads and plots go. Levelling rules never move them.
+LAYOUT_RULES = ("plot_size", "road_width", "park_pct", "amenity_pct", "edge_gap", "fill_leftover", "vastu")
+_SHAPES = ("roads", "park", "amenity")
+
+
+def _layout_key(site: Site, s: dict) -> str:
+    edge_id = s["road_edge"] if s["road_edge"] is not None else site.default_edge
+    return json.dumps([int(edge_id) % len(site.edges), *[s[k] for k in LAYOUT_RULES]])
+
+
+def _pack(o: dict) -> dict:
+    """One layout as plain text, so that it can be written into a saved project."""
+    out = {k: v for k, v in o.items() if not k.startswith("_") and k not in (*_SHAPES, "front", "plots", "cores", "centres")}
+    out.update({k: o[k].wkb_hex for k in (*_SHAPES, "front")})
+    out["plots"] = [p.wkb_hex for p in o["plots"]]
+    out["cores"] = [o["cores"][p.wkb].wkb_hex for p in o["plots"]]
+    out["centres"] = [line.wkb_hex for line in o["centres"]]
+    return out
+
+
+def _unpack(o: dict) -> dict:
+    plots = [shapely.wkb.loads(h, hex=True) for h in o["plots"]]
+    return {**o, **{k: shapely.wkb.loads(o[k], hex=True) for k in _SHAPES}, "plots": plots,
+            "cores": {p.wkb: shapely.wkb.loads(h, hex=True) for p, h in zip(plots, o["cores"])},
+            "centres": [shapely.wkb.loads(h, hex=True) for h in o["centres"]],
+            "front": shapely.wkb.loads(o["front"], hex=True) if o.get("front") else Polygon()}
+
+
+def frozen_layout(site: Site, settings: dict) -> dict | None:
+    """The layouts now shown for these settings, to be kept with a saved project. A later version of
+    the planner may draw the same land differently, and bookings are tied to plot numbers."""
+    try:
+        key = _layout_key(site, _clean(settings))
+    except (files.InputError, TypeError, ValueError):
+        return None
+    options = site.cache.get(("layout", key))
+    return None if options is None else {"key": key, "options": [_pack(o) for o in options]}
+
+
+def restore_layout(site: Site, frozen: dict | None) -> None:
+    if frozen:
+        site.cache["layout", frozen["key"]] = [_unpack(o) for o in frozen["options"]]
 
 
 def _number(plots: list) -> list:
@@ -219,7 +267,7 @@ def plan(site: Site, settings: dict) -> dict:
         design = earth.pop("design")
         earth["checks"] = checks.run(site, earth, design, key[1])
         earth["finished"] = _sample_grid(site, np.where(site.inside, design, np.nan))
-    key = json.dumps({**s, "road_edge": edge_id}, sort_keys=True)
+    key = ("layout", _layout_key(site, s))
     if key not in site.cache:
         site.cache[key] = layout.design_layouts(site.polygon, edge, s)
     options = [_apply_edits(site, {**o, "settings": s}, edits) for o in site.cache[key]]
@@ -268,20 +316,20 @@ def _option_json(o: dict) -> dict:
     def plot(n, p):
         core = o.get("cores", {}).get(p.wkb, p)
         # A plot with road on two of its sides sells as a corner plot.
-        sides = vastu.fronts(p, o["roads"].buffer(0.3))
+        sides = vastu.fronts(p, unary_union([o["roads"], o["front"]]).buffer(0.3))
         best = max((f for _, f in sides), key=vastu.SCORE.get, default=None)
         return {"no": n, "rings": _rings(p)[0], "core": _rings(core)[0][0], "sqft": round(p.area * 10.7639),
                 "corner": any(0.5 < abs(a - b) < math.pi - 0.5 for a, _ in sides for b, _ in sides),
                 "faces": vastu.NAMES.get(best),
                 "odd": p.area > core.area + 2}
     return {
-        "label": o["label"], "plot_size": o["plot_size"], "count": o["count"],
+        "label": o["label"], "plot_size": o["plot_size"], "mix": o["mix"], "count": o["count"],
         "saleable_sqm": round(o["saleable_sqm"]), "road_sqm": round(o["road_sqm"]),
         "road_width": o["road_width"], "link_width": o["link_width"],
         "areas": o["areas"], "checks": o["checks"],
         "plots": [plot(n, p) for n, p in o["numbered"]],
         "edited": [{**plot(n, p), "to": to} for n, p, to in o["edited"]],
-        "roads": _rings(o["roads"]), "park": _rings(o["park"]), "amenity": _rings(o["amenity"]),
+        "roads": _rings(o["roads"]), "front": _rings(o["front"]), "park": _rings(o["park"]), "amenity": _rings(o["amenity"]),
         "services": _services_json(o["services"]), "vastu": o["vastu"], "ramps": o["ramps"],
     }
 

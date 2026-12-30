@@ -22,7 +22,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
   const [px, setPx] = useState(1);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const houses = useMemo(() => option?.plots.map((p) => houseOf(p, option.roads)) ?? [], [option]);
+  const houses = useMemo(() => option?.plots.map((p) => houseOf(p, [...option.roads, ...option.front])) ?? [], [option]);
   const trees = useMemo(() => (option ? treesOf(option) : []), [option]);
 
   useEffect(() => setView(fitted), [fitted]);
@@ -53,7 +53,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
 
   const scale = [1, 2, 5, 10, 20, 50, 100, 200].find((s) => s / px >= 70) ?? 500;
   const plot = hover == null ? null : option?.plots.find((p) => p.no === hover);
-  const size = option?.plot_size.split("x").join("' × ") + "'";
+  const size = option?.plot_size.split(",").map((s) => s.split("x").join("' × ") + "'").join(", ");
   const line = (width: number) => ({ stroke: INK.ink, strokeWidth: width * px });
 
   return (
@@ -149,7 +149,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
       <div className="titleblock">
         <div><small>Proposed layout plan</small><b>{site.name}</b></div>
         <div><small>Site area</small><b>{fmt(site.area_sqm)} m² · {fmt(site.acres, 2)} ac</b></div>
-        {option && <div><small>Scheme</small><b>{option.label} · {option.count} plots, mostly {size}</b></div>}
+        {option && <div><small>Scheme</small><b>{option.label} · {option.count} plots, {option.mix.some((m) => m.count) ? `mostly ${size}` : "sized to fill the land"}</b></div>}
         {option && <div><small>Land use</small><b>Plots {fmt(option.areas[0].pct, 0)}% · Roads {fmt(option.areas[1].pct, 0)}% · Park {fmt(option.areas[2].pct, 0)}%</b></div>}
       </div>
     </div>
@@ -230,8 +230,14 @@ function Canopy({ tree: { x, y, r, seed }, px }: { tree: Tree; px: number }) {
 
 function Label({ ring, title, back }: { ring: Pt[]; title: string; back?: string }) {
   const [x, y] = centre(ring);
+  // On a narrow strip the name turns to run along it, and shrinks if it still does not fit.
+  const across = Math.max(...ring.map((p) => p[0])) - Math.min(...ring.map((p) => p[0]));
+  const up = Math.max(...ring.map((p) => p[1])) - Math.min(...ring.map((p) => p[1]));
+  const need = title.length * 1.44 + 0.6;
+  const turned = across < need && up > across;
+  const scale = Math.min(1, (turned ? up : across) / need);
   return (
-    <g pointerEvents="none">
+    <g pointerEvents="none" transform={`translate(${x} ${-y}) rotate(${turned ? -90 : 0}) scale(${scale}) translate(${-x} ${y})`}>
       {back && <rect x={x - title.length * 0.72} y={-y - 1.3} width={title.length * 1.44} height={2.6} fill={back} />}
       <text x={x} y={-y} fontSize={1.6} letterSpacing={0.3} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill={INK.ink}>{title}</text>
     </g>

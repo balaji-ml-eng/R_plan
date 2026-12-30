@@ -43,7 +43,7 @@ export interface Option {
   services: Services;
   vastu: Vastu | null;
   edited: Edited[];
-  label: string; plot_size: string; count: number; saleable_sqm: number; road_sqm: number;
+  label: string; /** The public road, when every plot opens straight onto it. */ front: Rings[]; plot_size: string; mix: { size: string; count: number }[]; count: number; saleable_sqm: number; road_sqm: number;
   road_width: number; link_width: number;
   areas: { use: string; sqm: number; pct: number }[];
   checks: { name: string; ok: boolean }[];

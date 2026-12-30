@@ -37,12 +37,13 @@ def files_of(pid: str) -> dict[str, Path]:
     return {kind: _folder(pid) / name for kind, name in read(pid)["files"].items()}
 
 
-def save(pid: str | None, name: str, source: dict, state: dict) -> str:
+def save(pid: str | None, name: str, source: dict, state: dict, layout: dict | None = None) -> str:
     """Create a project from the loaded files, or update what was decided in an existing one."""
     name = name.strip()[:80] or "My land"
+    kept = {"layout": layout} if layout else {}
     if pid:
         record = read(pid)
-        _write(_folder(pid), {**record, "name": name, "state": state, "saved": time.time()})
+        _write(_folder(pid), {**record, "name": name, "state": state, "saved": time.time(), **kept})
         return pid
     pid = uuid.uuid4().hex[:12]
     folder = ROOT / pid
@@ -51,7 +52,7 @@ def save(pid: str | None, name: str, source: dict, state: dict) -> str:
         for path in source["files"].values():
             shutil.copy2(path, folder / Path(path).name)
         _write(folder, {"name": name, "files": {k: Path(p).name for k, p in source["files"].items()},
-                        "epsg": source["epsg"], "sample": source["sample"], "state": state, "saved": time.time()})
+                        "epsg": source["epsg"], "sample": source["sample"], "state": state, "saved": time.time(), **kept})
     except OSError as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise InputError(f"The project could not be saved: {exc.strerror or exc}. Check the free disk space.") from exc

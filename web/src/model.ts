@@ -117,7 +117,7 @@ export function buildModel(site: Site, option: Option, toScene: (x: number, y: n
 
   // Houses, each inside its own compound wall.
   option.plots.slice(0, 250).forEach((plot, n) => {
-    const h = houseOf(plot, option.roads);
+    const h = houseOf(plot, [...option.roads, ...option.front]);
     if (!h) return;
     const [ux, uy] = h.front, vx = -uy, vy = ux, mirror = n % 2 ? 1 : -1;
     const accent = ACCENTS[(n * 3) % ACCENTS.length], body = BODIES[(n * 2) % BODIES.length];

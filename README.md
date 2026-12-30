@@ -48,7 +48,7 @@ With a DTM, DSM and aerial photo that reach beyond the boundary, the 3D view als
 
 ## Road side and plots
 
-The app asks which side the public road is on. Land the regular grid leaves over is sold as smaller or odd-shaped plots; you can switch this off under Design.
+The app asks which side the public road is on. Land the regular grid leaves over is sold as smaller or odd-shaped plots; you can switch this off under Design. Pick one plot size or mix up to four. On small or shallow land, where a road inside would waste ground, plots can open straight onto the public road; check that your local authority allows it.
 
 ## Files it reads
 

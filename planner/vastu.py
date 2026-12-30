@@ -52,7 +52,7 @@ def park_share(land: Polygon, park) -> float:
 
 
 def assess(land: Polygon, road_edge: LineString, option: dict, design=None, grid=None, inside=None) -> dict:
-    near = option["roads"].buffer(0.3)
+    near = option["roads"].union(option.get("front", Polygon())).buffer(0.3)
     faces = [facing(p, near) for _, p in option["numbered"]]
     count = {k: faces.count(k) for k in NAMES}
     total = max(1, len(faces))
