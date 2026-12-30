@@ -23,10 +23,18 @@ export const centre = (ring: Pt[]): Pt => {
   return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
 };
 
+/** Width and depth of a plot's rectangle in whole feet, shorter side first. */
+export function plotFeet(plot: Plot): [number, number] {
+  const [a, b, c] = plot.core;
+  const feet = (u: Pt, v: Pt) => Math.round(Math.hypot(v[0] - u[0], v[1] - u[1]) * 3.28084);
+  const [w, d] = [feet(a, b), feet(b, c)].sort((m, n) => m - n);
+  return [w, d];
+}
+
 /** A house set back inside its plot, facing whichever side touches a road. */
 export function houseOf(plot: Plot, roads: Rings[]): House | null {
-  const p = plot.rings[0].slice(0, 4);
-  const c = centre(plot.rings[0]);
+  const p = plot.core.slice(0, 4);
+  const c = centre(plot.core);
   const sides = p.map((a, i) => {
     const b = p[(i + 1) % 4];
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;

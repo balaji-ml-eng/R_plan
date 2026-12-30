@@ -7,11 +7,13 @@ import PlanView from "./PlanView";
 import Scene3D, { STAGES, type Cursor, type Layers, type SceneHandle } from "./Scene3D";
 import { setTheme, THEMES } from "./themes";
 import Levels, { earthCost } from "./Levels";
-import type { Earthwork, Option, Plan, Settings, Site } from "./types";
+import RoadPicker from "./RoadPicker";
+import { plotFeet } from "./design";
+import type { Earthwork, Option, Plan, Settings, Site, Plot } from "./types";
 
 const START: Settings = {
   plot_size: "30x40", road_width: 9, park_pct: 10, amenity_pct: 5, edge_gap: 1,
-  slope_pct: 0.5, max_depth: 2, bulking: 1.15, road_edge: null,
+  slope_pct: 0.5, max_depth: 2, bulking: 1.15, road_edge: null, fill_leftover: true,
   topsoil_m: 0.15, above_road: 0.15, road_level: null, flood_level: null, rain_mm: 50, level_choice: "road",
 };
 /** Settings that change the ground only, so plot changes stay. */
@@ -262,6 +264,8 @@ export default function App() {
             <h2>Plot size, feet</h2>
             <div className="seg">{["30x40", "30x50", "40x60"].map((v) =>
               <button key={v} className={settings.plot_size === v ? "on" : ""} onClick={() => set("plot_size", v)}>{v.replace("x", " × ")}</button>)}</div>
+            <label className="check"><input type="checkbox" checked={settings.fill_leftover} onChange={(e) => set("fill_leftover", e.target.checked)} />Use leftover land for odd and small plots</label>
+            {option && <p className="hint">Corner plots: {option.plots.filter((p) => p.corner).length}. Odd-shaped plots: {option.plots.filter((p) => p.odd).length}. Corner plots usually sell for more.</p>}
             <h2>Rules</h2>
             <Num label="Road width" unit="m" value={settings.road_width} min={6} max={18} step={0.5} onChange={(v) => set("road_width", v)} />
             <Num label="Park" unit="%" value={settings.park_pct} min={0} max={30} step={1} onChange={(v) => set("park_pct", v)} />
@@ -271,7 +275,7 @@ export default function App() {
             <select value={edge} onChange={(e) => set("road_edge", Number(e.target.value))}>
               {site.edges.map((e, i) => <option key={i} value={i}>{side(e)} side, {fmt(Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]), 1)} m</option>)}
             </select>
-            <p className="hint">In the 2D plan you can also click a side of the land.</p>
+            <p className="hint">In the 2D plan you can also click a side of the land. A narrower road or a smaller gap at the boundary leaves more land for plots, if your local rules allow it.</p>
           </>}
 
           {tab === "level" && (earth ? <Levels siteId={site.id} earth={earth} settings={settings} set={set} rates={rates}
@@ -381,6 +385,7 @@ export default function App() {
       </aside>
 
       {(busy || error || plan?.message) && <div className={error || plan?.message ? "toast error" : "toast"}>{error || plan?.message || `${busy}…`}</div>}
+      {plan && settings.road_edge === null && <RoadPicker key={site.id} site={site} guess={edge} name={side} onPick={(n) => set("road_edge", n)} />}
       {current && <div className="plotmenu">
         <header><b>Plot {current.no}</b><span>{fmt(current.sqft)} sq ft{currentUse ? ` · now ${currentUse === "empty" ? "empty" : currentUse}` : ""}</span><button onClick={() => setPicked(null)}>×</button></header>
         <div>
@@ -393,7 +398,7 @@ export default function App() {
 
       {sheet}
 
-      {cursor?.plot && !current && <div className="readout"><b>Plot {cursor.plot.no}</b><span>{settings.plot_size.replace("x", " × ")} ft</span><span>{fmt(cursor.plot.sqft)} sq ft</span><span>{fmt(cursor.plot.sqft / 10.7639, 1)} m²</span></div>}
+      {cursor?.plot && !current && <div className="readout"><b>Plot {cursor.plot.no}{cursor.plot.corner ? " · corner" : ""}</b><span>{plotSize(cursor.plot)}</span><span>{fmt(cursor.plot.sqft)} sq ft</span><span>{fmt(cursor.plot.sqft / 10.7639, 1)} m²</span></div>}
 
       <footer>
         <span>WGS 84 / UTM</span>
@@ -408,6 +413,12 @@ export default function App() {
 const SWATCH = [INK.plot, INK.road, INK.park, INK.amenity, "#fff"];
 
 /** Compass name of the side of the land an edge is on. The boundary runs anticlockwise. */
+/** Size shown for a plot; odd ones are larger than their rectangle. */
+function plotSize(p: Plot) {
+  const [w, d] = plotFeet(p);
+  return `${p.odd ? "Odd, about " : ""}${w} × ${d} ft`;
+}
+
 function side([a, b]: number[][]) {
   const angle = (Math.atan2(-(b[0] - a[0]), b[1] - a[1]) * 180) / Math.PI;
   return ["East", "North", "West", "South"][((Math.round(angle / 90) % 4) + 4) % 4];

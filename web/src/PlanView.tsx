@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { centre, houseOf, treesOf, type Tree } from "./design";
+import { centre, houseOf, treesOf, type Tree, plotFeet } from "./design";
 import { INK, fmt, pathOf } from "./draw";
 import type { Option, Pt, Rings, Site } from "./types";
 
@@ -109,7 +109,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
                 </>}
                 <circle cx={x} cy={-y} r={1.5} fill={INK.land} {...line(0.7)} />
                 <text x={x} y={-y} fontSize={1.6} fontWeight={600} textAnchor="middle" dominantBaseline="central" fill={INK.ink}>{p.no}</text>
-                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{size}</text>}
+                {px < 0.3 && <text x={x} y={-y + 2.6} fontSize={1.1} textAnchor="middle" fill={INK.ink}>{`${plotFeet(p)[0]}' × ${plotFeet(p)[1]}'${p.odd ? " +" : ""}`}</text>}
               </g>
             );
           })}
@@ -143,7 +143,7 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
       <div className="titleblock">
         <div><small>Proposed layout plan</small><b>{site.name}</b></div>
         <div><small>Site area</small><b>{fmt(site.area_sqm)} m² · {fmt(site.acres, 2)} ac</b></div>
-        {option && <div><small>Scheme</small><b>{option.label} · {option.count} plots of {size}</b></div>}
+        {option && <div><small>Scheme</small><b>{option.label} · {option.count} plots, mostly {size}</b></div>}
         {option && <div><small>Land use</small><b>Plots {fmt(option.areas[0].pct, 0)}% · Roads {fmt(option.areas[1].pct, 0)}% · Park {fmt(option.areas[2].pct, 0)}%</b></div>}
       </div>
     </div>

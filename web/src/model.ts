@@ -178,7 +178,7 @@ export function buildModel(site: Site, option: Option, toScene: (x: number, y: n
     if (n % 3 !== 2) car(...at(w * 0.22, d / 2 - 0.4), Math.atan2(uy, ux), CARS[n % CARS.length]);
 
     // Compound wall along the plot, open in front for the gate.
-    const ring = plot.rings[0].slice(0, 4), mid = centre(plot.rings[0]);
+    const ring = plot.core.slice(0, 4), mid = centre(plot.core);
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % 4];
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, len = Math.hypot(b[0] - a[0], b[1] - a[1]);

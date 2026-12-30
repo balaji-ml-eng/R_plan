@@ -196,6 +196,53 @@ def _trim_roads(cand, plots, reserved, width):
     return unary_union(kept)
 
 
+def _fill_leftover(inner, roads_x, roads, plots, reserved, width, pw, pd):
+    """Sell the land the regular grid leaves behind.
+
+    First smaller rectangular plots wherever one still fronts a road, then each remaining scrap joins
+    the plot beside it. Returns the plots and, for each odd-shaped one, the rectangle a house fits on.
+    """
+    plots = list(plots)
+    taken = unary_union([roads, *reserved, *plots])
+    holder, road_side = prep(inner.buffer(0.05)), roads.buffer(0.2)
+    _, miny, _, maxy = inner.bounds
+    for depth in (pd, 0.8 * pd, max(8.0, 0.66 * pd)):
+        for wide in (pw, 0.85 * pw, max(6.0, 0.7 * pw)):
+            for x in roads_x:
+                for x0, front in ((x - depth, x), (x + width, x + width)):
+                    free = box(x0, miny, x0 + depth, maxy).intersection(inner).difference(taken)
+                    for part in _parts(free):
+                        if part.area < 0.98 * wide * depth:
+                            continue
+                        _, y, _, top = part.bounds
+                        while y + wide <= top + 0.05:
+                            plot = box(x0, y, x0 + depth, y + wide)
+                            if (holder.contains(plot) and plot.intersection(taken).area < 0.05
+                                    and road_side.intersection(LineString([(front, y), (front, y + wide)])).length >= 0.9 * wide):
+                                plots.append(plot)
+                                taken = taken.union(plot)
+                                y += wide
+                            else:
+                                y += 0.5
+
+    cores = list(plots)
+    scraps = inner.difference(taken.buffer(0.01, join_style=2))
+    scraps = scraps.buffer(-0.4, join_style=2).buffer(0.4, join_style=2).intersection(scraps)
+    for part in sorted(_parts(scraps), key=lambda g: -g.area):
+        reach = part.buffer(0.05, join_style=2)
+        shared = [(plot.exterior.intersection(reach).length, i) for i, plot in enumerate(plots) if plot.intersects(reach)]
+        for length, i in sorted(shared, reverse=True):
+            if length < 3:
+                break
+            merged = plots[i].union(reach.difference(taken)).buffer(0.05, join_style=2).buffer(-0.05, join_style=2)
+            if (merged.geom_type == "Polygon" and not merged.interiors and merged.area <= 1.5 * pw * pd
+                    and merged.area >= 0.85 * merged.convex_hull.area and merged.intersection(roads).area < 0.3):
+                plots[i] = merged.simplify(0.05)
+                taken = taken.union(plots[i])
+                break
+    return plots, cores
+
+
 def _measure(boundary, cand, plots, roads, park, amenity, size, settings):
     gross = boundary.area
     sell = sum(p.area for p in plots)
@@ -264,15 +311,10 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
             per_turn[c["turn"]] = per_turn.get(c["turn"], 0) + 1
             shortlist.append(c)
 
-    results = []
-    for cand in shortlist:
+    def finish(cand, plots, park, amenity, roads, cores):
+        """Give spare ground to the park, run the checks and turn everything back to map directions."""
         turn = cand["turn"]
         site = affinity.rotate(boundary, turn, origin=origin)
-        plots, _, park, amenity = _reserve(site, cand, site.area * settings["park_pct"] / 100,
-                                           site.area * settings["amenity_pct"] / 100)
-        if not plots:
-            continue
-        roads = _trim_roads(cand, plots, [park, amenity], width)
         # Ground left over after the roads are trimmed is usable only as green space.
         free = site.difference(unary_union([roads, *plots, park, amenity]))
         spare = [g for g in _parts(free.buffer(-3, join_style=2).buffer(3, join_style=2).intersection(free)) if g.area >= 60]
@@ -280,20 +322,45 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
             park = unary_union([park, *spare])
         result = _measure(site, cand, plots, roads, park, amenity, size, settings)
         if not result["passed"]:
-            continue
+            return None
         back = lambda g: affinity.rotate(g, -turn, origin=origin)
         result["plots"] = [back(p) for p in result["plots"]]
+        result["cores"] = {p.wkb: back(c) for p, c in zip(result["plots"], cores)}
         for key in ("roads", "park", "amenity"):
             result[key] = back(result[key])
         result["road_width"], result["link_width"] = width, link_width
-        results.append(result)
+        return result
 
-    picks, seen = [], set()
     rankings = [
-        ("Most plots", lambda r: (r["count"], -r["road_sqm"])),
+        ("Most plots", lambda r: (r["count"], r["saleable_sqm"], -r["road_sqm"])),
         ("Least road", lambda r: (r["saleable_sqm"] / max(r["road_sqm"], 1), r["count"])),
         ("Largest park", lambda r: (r["largest_park"], r["count"])),
     ]
+    results = []
+    for cand in shortlist:
+        site = affinity.rotate(boundary, cand["turn"], origin=origin)
+        plots, _, park, amenity = _reserve(site, cand, site.area * settings["park_pct"] / 100,
+                                           site.area * settings["amenity_pct"] / 100)
+        if not plots:
+            continue
+        roads = _trim_roads(cand, plots, [park, amenity], width)
+        result = finish(cand, plots, park, amenity, roads, plots)
+        if result:
+            result["_parts"] = (cand, plots, park, amenity, roads)
+            results.append(result)
+
+    if settings.get("fill_leftover", True):
+        # Filling is slower, so only the layouts that lead one of the rankings are filled.
+        leading = {id(r): r for _, key in rankings for r in sorted(results, key=key, reverse=True)[:5]}
+        filled = []
+        for r in leading.values():
+            cand, plots, park, amenity, roads = r["_parts"]
+            inside = affinity.rotate(inner, cand["turn"], origin=origin)
+            more, cores = _fill_leftover(inside, cand["roads_x"], roads, plots, [park, amenity], width, pw, pd)
+            filled.append(finish(cand, more, park, amenity, roads, cores) or r)
+        results = filled or results
+
+    picks, seen = [], set()
     for label, key in rankings:
         for r in sorted(results, key=key, reverse=True):
             mark = (r["count"], round(r["road_sqm"] / 20), round(r["largest_park"] / 20))

@@ -12,7 +12,7 @@ export interface Site {
   photo: { url: string; x0: number; y0: number; x1: number; y1: number } | null;
   around: Around | null;
 }
-export interface Plot { no: number; rings: Rings; sqft: number }
+export interface Plot { no: number; rings: Rings; sqft: number; /** The rectangle a house stands on. */ core: Pt[]; corner: boolean; odd: boolean }
 export interface Edited extends Plot { to: "park" | "amenity" | "empty" }
 export interface Utility { kind: string; name: string; w: number; d: number; x: number; y: number; angle: number; rings: Rings }
 export interface Services {
@@ -68,5 +68,5 @@ export interface Settings {
   plot_size: string; road_width: number; park_pct: number; amenity_pct: number; edge_gap: number;
   slope_pct: number; max_depth: number; bulking: number; road_edge: number | null;
   topsoil_m: number; above_road: number; road_level: number | null; flood_level: number | null;
-  rain_mm: number; level_choice: LevelChoice;
+  rain_mm: number; level_choice: LevelChoice; fill_leftover: boolean;
 }

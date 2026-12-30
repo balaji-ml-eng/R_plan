@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from .surroundings import Around
 DEFAULTS = {"plot_size": "30x40", "road_width": 9.0, "park_pct": 10.0, "amenity_pct": 5.0,
             "edge_gap": 1.0, "slope_pct": 0.5, "max_depth": 2.0, "bulking": 1.15, "road_edge": None,
             "topsoil_m": 0.15, "above_road": 0.15, "road_level": None, "flood_level": None,
-            "rain_mm": 50.0, "level_choice": "road"}
+            "rain_mm": 50.0, "level_choice": "road", "fill_leftover": True}
 
 
 @dataclass
@@ -248,7 +249,16 @@ def _rings(geom) -> list:
 
 
 def _option_json(o: dict) -> dict:
-    plot = lambda n, p: {"no": n, "rings": _rings(p)[0], "sqft": round(p.area * 10.7639)}
+    def plot(n, p):
+        core = o.get("cores", {}).get(p.wkb, p)
+        # A plot with road on two of its sides sells as a corner plot.
+        ring = list(p.simplify(0.1).exterior.coords)
+        near = o["roads"].buffer(0.3)
+        fronts = [math.atan2(b[1] - a[1], b[0] - a[0]) % math.pi for a, b in zip(ring, ring[1:])
+                  if math.dist(a, b) > 3 and near.intersection(LineString([a, b])).length > 0.7 * math.dist(a, b)]
+        return {"no": n, "rings": _rings(p)[0], "core": _rings(core)[0][0], "sqft": round(p.area * 10.7639),
+                "corner": any(0.5 < abs(a - b) < math.pi - 0.5 for a in fronts for b in fronts),
+                "odd": p.area > core.area + 2}
     return {
         "label": o["label"], "plot_size": o["plot_size"], "count": o["count"],
         "saleable_sqm": round(o["saleable_sqm"]), "road_sqm": round(o["road_sqm"]),

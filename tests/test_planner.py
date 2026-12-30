@@ -141,6 +141,17 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(assistant.check(assistant.rules("remove plot 40", context), context)[0], [])
 
 
+    def test_leftover_land_is_sold(self):
+        land = Polygon([(0, 0), (100, 0), (100, 40), (50, 40), (50, 90), (0, 90)])
+        road = LineString(land.exterior.coords[:2])
+        plain = layout.design_layouts(land, road, {**project.DEFAULTS, "fill_leftover": False})[0]
+        filled = layout.design_layouts(land, road, dict(project.DEFAULTS))[0]
+        self.assertGreater(filled["saleable_sqm"], plain["saleable_sqm"])
+        self.assertTrue(filled["passed"])
+        for n, p in enumerate(filled["plots"]):
+            self.assertTrue(p.buffer(0.1).contains(filled["cores"][p.wkb]))
+            self.assertTrue(all(p.intersection(q).area < 0.5 for q in filled["plots"][n + 1:]))
+
     def test_neighbouring_land(self):
         # Ground rising to the east: rain comes in from that side until our land stands above it.
         X, Y = np.meshgrid(np.arange(-60, 101.0, 2), np.arange(-60, 101.0, 2))

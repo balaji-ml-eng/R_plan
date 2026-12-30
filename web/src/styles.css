@@ -383,3 +383,17 @@ footer .end { margin-left: auto; }
 .sitecheck .act i { background: #c26a1c; }
 .sitecheck .unknown i { background: #8a8f8b; }
 .sitecheck p { margin: 0 0 8px 24px; font-size: 12px; line-height: 1.45; color: var(--soft); }
+
+/* Choosing the road side */
+.pick { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(16, 22, 18, 0.55); }
+.pick > div { width: min(640px, 92vw); padding: 20px; background: var(--panel); color: var(--ink); border-radius: 6px; box-shadow: var(--shadow); }
+.pick h2 { margin: 0 0 4px; font-size: 18px; }
+.pick p { margin: 0 0 12px; font-size: 13px; color: var(--soft); }
+.pick svg { display: block; width: 100%; height: min(440px, 58vh); background: #cfc9b6; border-radius: 4px; }
+.pick polygon { fill: rgba(255, 255, 255, 0.14); stroke: none; }
+.pick g { cursor: pointer; }
+.pick line { stroke: #fff; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.pick line.hit { stroke: transparent; stroke-width: 18; }
+.pick g.over line:not(.hit) { stroke: #ffd36b; stroke-width: 6; }
+.pick g.on line:not(.hit) { stroke: #f07a1c; stroke-width: 8; }
+.pickbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px; }

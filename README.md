@@ -46,6 +46,10 @@ The Levelling tab lists the questions a site engineer asks, each marked done, ne
 
 With a DTM, DSM and aerial photo that reach beyond the boundary, the 3D view also shows the real neighbourhood: photo ground, trees, and buildings as plain blocks. Building shapes and tree positions are estimated from the survey, so treat them as context, not as measurements.
 
+## Road side and plots
+
+The app asks which side the public road is on. Land the regular grid leaves over is sold as smaller or odd-shaped plots; you can switch this off under Design.
+
 ## Files it reads
 
 | File | Notes |
