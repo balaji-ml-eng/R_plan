@@ -32,7 +32,7 @@ interface Model {
 }
 
 function build(site: Site, earth: Earthwork | null, option: Option | null, layers: Layers, stretch: number, photo: HTMLImageElement | null, aroundPhoto: HTMLImageElement | null): Model {
-  const f = makeField(site, earth);
+  const f = makeField(site, earth && option?.finished ? { ...earth, finished: option.finished } : earth);
   const fr = frameOf(f);
   const group = new THREE.Group();
   const cx = fr.x + fr.w / 2, cy = fr.y + fr.h / 2;
@@ -204,6 +204,12 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     out.position.copy(at(ox, oy, level(ox, oy)));
     out.position.y += edgeSize * 1.5;
     flow.add(out);
+    for (const r of option?.ramps?.list ?? []) {
+      const tag = label(`Ramp ${fmt(r.length_m, 1)} m, rise ${fmt(r.rise_m, 2)} m`, edgeSize * 0.8, "#ffffff", "#6b4a12");
+      tag.position.copy(at(r.x, r.y, level(r.x, r.y)));
+      tag.position.y += edgeSize * 1.2;
+      flow.add(tag);
+    }
     // Where rain from the neighbouring land comes in.
     for (const [x, y] of earth.water?.entries ?? []) {
       const tag = label("Water from outside", edgeSize * 0.8, "#ffffff", "#a4561c");

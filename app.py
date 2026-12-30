@@ -138,10 +138,14 @@ def chat(body: dict):
 
 
 @app.get("/api/levels/{key}.csv")
-def levels_sheet(key: str, spacing: float = 5.0):
+def levels_sheet(key: str, spacing: float = 5.0, option: int = 0):
     site, levels = _site(key), LEVELS.get(key)
     if levels is None:
         raise HTTPException(404, "This land has no ground levels to set out.")
+    # The sheet includes the road ramps of the chosen layout.
+    options = PLANS.get(key) or []
+    if 0 <= option < len(options) and options[option].get("surface") is not None:
+        levels = (options[option]["surface"], levels[1])
     text = project.export_levels(site, levels, min(20.0, max(2.0, spacing)))
     return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="cut-and-fill-sheet.csv"'})

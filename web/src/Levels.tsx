@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import type { Rates } from "./App";
 import { fmt } from "./draw";
-import type { Earthwork, Levelling, Settings } from "./types";
+import type { Earthwork, Levelling, Ramps, Settings } from "./types";
 
 /** Money for one way of levelling, from the rates typed under Cost. */
 export function earthCost(c: Levelling, rates: Rates) {
@@ -12,13 +12,13 @@ export function earthCost(c: Levelling, rates: Rates) {
 const ORDER = { act: 0, unknown: 1, ok: 2 };
 
 interface Props {
-  siteId: string; earth: Earthwork; settings: Settings; rates: Rates;
+  siteId: string; option: number; ramps: Ramps | null; earth: Earthwork; settings: Settings; rates: Rates;
   set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   colours: boolean; onColours: (v: boolean) => void;
 }
 
 /** The levelling tab: the three choices, what the chosen one needs, and the levels it is fixed from. */
-export default function Levels({ siteId, earth, settings, rates, set, colours, onColours }: Props) {
+export default function Levels({ siteId, option, ramps, earth, settings, rates, set, colours, onColours }: Props) {
   // Money is compared only when every rate that differs between the choices is known.
   const priced = ((earth.around ? ["cut", "fill", "buy", "wall", "drain"] as const : ["cut", "fill", "buy", "wall"] as const)).every((k) => Number(rates[k]) > 0);
   const weight = (c: Levelling) => (priced ? earthCost(c, rates) : c.cut_m3 + c.fill_m3 + c.buy_m3 * 3 + c.spare_m3 * 2 + c.wall_area_sqm * 3 + c.drain_length_m * 3);
@@ -102,9 +102,20 @@ export default function Levels({ siteId, earth, settings, rates, set, colours, o
       <label className="check"><input type="checkbox" checked={colours} onChange={(e) => onColours(e.target.checked)} />Show cut and fill on the land</label>
       {colours && <div className="ramp"><i /><span>Fill {fmt(earth.max_depth_m, 2)} m</span><span>Cut {fmt(earth.max_depth_m, 2)} m</span></div>}
       <div className="two">
-        <a className="button" href={`/api/levels/${siteId}.csv?spacing=5`}>Sheet, 5 m</a>
-        <a className="button" href={`/api/levels/${siteId}.csv?spacing=10`}>Sheet, 10 m</a>
+        <a className="button" href={`/api/levels/${siteId}.csv?spacing=5&option=${option}`}>Sheet, 5 m</a>
+        <a className="button" href={`/api/levels/${siteId}.csv?spacing=10&option=${option}`}>Sheet, 10 m</a>
       </div>
+
+      <h2>Road ramps</h2>
+      {ramps && ramps.list.length > 0 ? <>
+        <dl>{ramps.list.map((r, i) => (
+          <Fragment key={i}>
+            <dt>{r.entrance ? "At the entrance" : `Ramp ${i + 1}`}</dt>
+            <dd>{fmt(r.length_m, 1)} m long, {fmt(r.rise_m, 2)} m rise</dd>
+          </Fragment>
+        ))}</dl>
+        <p className="hint">Slope 1 in {ramps.grade}. Adds {fmt(ramps.fill_m3)} m³ fill and {fmt(ramps.cut_m3)} m³ cut to the figures above. Plots beside a ramp need a low edge wall.</p>
+      </> : <p className="hint">The roads meet the public road and each other at one level, so no ramp is needed.</p>}
 
       <h2>Levels to fix from</h2>
       {field("Road level", "road_level", earth.road_level_entered ? "" : fmt(earth.road_level_m, 2).replace(/,/g, ""))}
@@ -125,7 +136,7 @@ export default function Levels({ siteId, earth, settings, rates, set, colours, o
       {rule("Topsoil depth", "m", "topsoil_m", 0, 0.5, 0.05)}
       {rule("Deepest cut or fill", "m", "max_depth", 0.5, 6, 0.5)}
       {rule("Soil shrinking factor", "×", "bulking", 1, 1.5, 0.05)}
-      {earth.steps > 1 && <p className="note">The land is split into {earth.steps} steps. Roads crossing a step need ramps, which are not designed yet.</p>}
+      {earth.steps > 1 && <p className="note">The land is split into {earth.steps} steps. Roads crossing a step are ramped.</p>}
       <p className="hint">For planning and budget. An engineer must confirm levels, drain size and walls on site.</p>
     </>
   );

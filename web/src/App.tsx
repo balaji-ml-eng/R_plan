@@ -5,7 +5,7 @@ import Load, { type Progress } from "./Load";
 import { INK, fmt, pathOf } from "./draw";
 import PlanView from "./PlanView";
 import Scene3D, { STAGES, type Cursor, type Layers, type SceneHandle } from "./Scene3D";
-import { setTheme, THEMES } from "./themes";
+import { setTheme } from "./themes";
 import Levels, { earthCost } from "./Levels";
 import RoadPicker from "./RoadPicker";
 import { plotFeet } from "./design";
@@ -28,13 +28,10 @@ interface Edit { option: string; no: number; to: "park" | "amenity" | "empty" }
 interface Design { settings: Settings; edits: Edit[] }
 export type Rates = Partial<Record<keyof typeof RATES, string>>;
 type View = "3d" | "plan" | "sales";
-type Tab = "data" | "design" | "level" | "services";
-type Side = "layouts" | "cost" | "ai";
-const TABS: [Tab, string, string][] = [
-  ["data", "Data", "M12 3 3 8l9 5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"],
-  ["design", "Design", "M4 4h16v16H4zM10 4v16M10 12h10"],
-  ["level", "Levelling", "M3 18c4-9 7-9 9-4s5 4 9-4M3 21h18"],
-  ["services", "Services", "M12 3v18M12 4h6v3M7 21h10M15 7h6"],
+type Section = "areas" | "design" | "level" | "services" | "cost" | "data" | "ai";
+const SECTIONS: [Section, string, string][] = [
+  ["design", "Design", "Design rules"], ["level", "Levelling", "Levelling"], ["services", "Services", "Services"],
+  ["areas", "Areas", "Areas and checks"], ["cost", "Cost", "Money estimate"], ["data", "Survey", "Survey data"], ["ai", "Ask", "Ask for a change"],
 ];
 const params = new URLSearchParams(location.search);
 
@@ -65,7 +62,6 @@ export default function App() {
   const [files, setFiles] = useState<File[]>([]);
   const [epsg, setEpsg] = useState("");
   const [progress, setProgress] = useState<Progress>("idle");
-  const [side_, setSide] = useState<Side>("layouts");
   const [messages, setMessages] = useState<Message[]>([]);
   const [waiting, setWaiting] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -74,8 +70,7 @@ export default function App() {
   const [planFor, setPlanFor] = useState<Design | null>(null);
   const [chosen, setChosen] = useState(0);
   const [view, setView] = useState<View>((params.get("view") as View) || "3d");
-  const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "design");
-  const [open, setOpen] = useState(true);
+  const [panel, setPanel] = useState<Section | null>((params.get("tab") as Section) || null);
   const [stage, setStage] = useState(Math.min(STAGES.length - 1, Math.max(0, Number(params.get("stage")) || 0)));
   const [playing, setPlaying] = useState(!params.has("stage"));
   const [stretch, setStretch] = useState(2);
@@ -317,7 +312,7 @@ export default function App() {
   const geo = cursor && { lat: site.geo.lat + cursor.y * site.geo.dlat, lon: site.geo.lon + cursor.x * site.geo.dlon };
 
   return (
-    <div className={`app${open ? "" : " closed"}${view === "3d" ? " model" : ""}${view === "sales" ? " sales" : ""}`}
+    <div className={`app view-${view}${panel ? " drawer" : ""}`}
       onDragOver={(e) => { e.preventDefault(); if (!dialog && e.dataTransfer.types.includes("Files")) openLoad(); }}
       onDrop={(e) => e.preventDefault()}>
       <div className="map">
@@ -328,12 +323,13 @@ export default function App() {
           : option && <SalesView site={site} option={option} stale={stale} sales={sales} rates={rates} name={name} saved={saved} onName={setName} onSave={() => save()} onRates={setRates} onSales={setSales} />}
       </div>
 
-      {open && <aside className="panel">
-        <div className="tabs">{TABS.map(([id, name, path]) => (
-          <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon d={path} />{name}</button>
-        ))}</div>
-        <div className="body">
-          {tab === "data" && <>
+      {panel && <aside className="panel">
+        <header className="lead">
+          <h1>{SECTIONS.find(([id]) => id === panel)![2]}</h1>
+          <button title="Close" onClick={() => setPanel(null)}><Icon d="M6 6l12 12M18 6 6 18" /></button>
+        </header>
+        {panel === "ai" ? <Chat messages={messages} waiting={waiting} onSend={ask} /> : <div className="body" key={panel}>
+          {panel === "data" && <>
             <button className="button primary" onClick={openLoad}>Load new land data</button>
             <h2>Survey files</h2>
             <ul className="files">{site.sources.map((f) => <li key={f}><i>{f.split(".").pop()}</i>{f}</li>)}</ul>
@@ -353,7 +349,7 @@ export default function App() {
             </label>
           </>}
 
-          {tab === "design" && <>
+          {panel === "design" && <>
             <h2>Plot size, feet</h2>
             <div className="seg">{["30x40", "30x50", "40x60"].map((v) =>
               <button key={v} className={settings.plot_size === v ? "on" : ""} onClick={() => set("plot_size", v)}>{v.replace("x", " × ")}</button>)}</div>
@@ -380,11 +376,11 @@ export default function App() {
             <p className="hint">In the 2D plan you can also click a side of the land. A narrower road or a smaller gap at the boundary leaves more land for plots, if your local rules allow it.</p>
           </>}
 
-          {tab === "level" && (earth ? <Levels siteId={site.id} earth={earth} settings={settings} set={set} rates={rates}
+          {panel === "level" && (earth ? <Levels siteId={site.id} option={chosen} ramps={option?.ramps ?? null} earth={earth} settings={settings} set={set} rates={rates}
             colours={layers.cutfill} onColours={(v) => setLayers({ ...layers, cutfill: v })} />
             : <p className="hint">Add a DTM or LAZ file to level this land.</p>)}
 
-          {tab === "services" && option && <>
+          {panel === "services" && option && <>
             <h2>Under the ground</h2>
             {toggle("underground", "See sewer, water and drains in 3D")}
             {option.services.underground && <>
@@ -408,33 +404,69 @@ export default function App() {
             <p className="note">Planning positions for budgeting. Pipe sizes, drain gradients, electrical load and plant capacity need an engineer.</p>
           </>}
 
-        </div>
+          {panel === "areas" && option && <>
+            <h2>Area schedule</h2>
+            <div className="share">{option.areas.map((a, i) => <i key={a.use} title={`${a.use} ${fmt(a.pct, 1)}%`} style={{ flexGrow: a.pct, background: SWATCH[i] }} />)}</div>
+            <table>
+              <thead><tr><th>Use</th><th>m²</th><th>%</th></tr></thead>
+              <tbody>{option.areas.map((a, i) => (
+                <tr key={a.use}><td><i style={{ background: SWATCH[i] }} />{a.use}</td><td>{fmt(a.sqm)}</td><td>{fmt(a.pct, 1)}</td></tr>
+              ))}</tbody>
+              <tfoot><tr><td>Total</td><td>{fmt(site.area_sqm)}</td><td>100</td></tr></tfoot>
+            </table>
+            <h2>Checks</h2>
+            <ul className="checks">{option.checks.map((c) => <li key={c.name} className={c.ok ? "ok" : "bad"}>{c.name}</li>)}</ul>
+            <p className="note">A design pre-check, not a planning approval. Confirm park, amenity and road rules with your authority.</p>
+            <div className="downloads">
+              <a className="button primary" href={`/api/export/${site.id}/${chosen}.dxf`}>Download DXF</a>
+              <a className="button" href={`/api/export/${site.id}/${chosen}.geojson`}>GeoJSON</a>
+            </div>
+          </>}
+
+          {panel === "cost" && option && <>
+            {(Object.keys(RATES) as (keyof typeof RATES)[]).map((k) => (
+              <label className="rate" key={k}>{RATES[k]}
+                <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
+              </label>
+            ))}
+            <Money rates={rates} option={option} earth={earth} sales={sales} />
+          </>}
+        </div>}
       </aside>}
-      <button className="collapse" onClick={() => setOpen(!open)} title={open ? "Hide panel" : "Show panel"}><Icon d={open ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"} /></button>
+
+      <nav className="dock">
+        <div className="sections">{SECTIONS.map(([id, name]) => (
+          <button key={id} className={panel === id ? "on" : ""} onClick={() => setPanel(panel === id ? null : id)}>{name}</button>
+        ))}</div>
+        <div className="layouts">
+          {plan?.options.map((o, i) => (
+            <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => (locked && i !== chosen ? refuse() : setChosen(i))}>
+              <Thumb site={site} option={o} />
+              <span><b>{o.count} plots</b><small>{o.label}</small></span>
+            </button>
+          ))}
+        </div>
+        {option && <dl className="dockfigures">
+          <div><dt>Sq ft to sell</dt><dd>{fmt(option.saleable_sqm * 10.7639)}</dd></div>
+          <div><dt>Roads</dt><dd>{fmt(option.areas[1].pct, 0)}%</dd></div>
+          <div><dt>Park</dt><dd>{fmt(option.areas[2].pct, 0)}%</dd></div>
+        </dl>}
+      </nav>
 
       <header className="appbar">
         <button className="wordmark" title="Back to the opening page" onClick={() => { setSite(null); setPlan(null); }}>Aakar</button>
         <div className="project"><b>{site.name}</b><span>{fmt(site.acres, 2)} acres · {fmt(site.area_sqm)} m²</span></div>
         <div className="pill">
-          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D model</button>
-          <button className={view === "plan" ? "on" : ""} onClick={() => setView("plan")}>2D drawing</button>
+          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>Model</button>
+          <button className={view === "plan" ? "on" : ""} onClick={() => setView("plan")}>Drawing</button>
           <button className={view === "sales" ? "on" : ""} onClick={() => setView("sales")}>Sales</button>
         </div>
-        {option && <div className="kpis">
-          <div><b>{option.count}</b><span>plots</span></div>
-          <div><b>{fmt(option.saleable_sqm * 10.7639)}</b><span>sq ft to sell</span></div>
-          <div><b>{fmt(option.areas[1].pct, 0)}%</b><span>roads</span></div>
-          <div><b>{fmt(option.areas[2].pct, 0)}%</b><span>park</span></div>
-        </div>}
         <div className="actions">
-          <div className="themes">{THEMES.map((t) => (
-            <button key={t.id} title={t.name} className={theme === t.id ? "on" : ""} style={{ background: t.swatch }}
-              onClick={() => { setThemeId(setTheme(t.id)); localStorage.setItem("theme", t.id); }} />
-          ))}</div>
+          <button className="bar-button" onClick={() => { const next = theme === "night" ? "day" : "night"; setThemeId(setTheme(next)); localStorage.setItem("theme", next); }}>{theme === "night" ? "Light" : "Dark"}</button>
           <button className="bar-button" onClick={() => setReport(true)} disabled={!option || stale}>Report</button>
           <button className="bar-button" onClick={undo} disabled={!history.length || locked}>Undo</button>
           <button className="bar-button" onClick={() => save()} disabled={!plan || stale}>{saved === "Saved" ? "Saved" : "Save"}</button>
-          <button className="bar-button solid" onClick={openLoad}>Load land data</button>
+          <button className="bar-button solid" onClick={openLoad}>Load land</button>
         </div>
       </header>
 
@@ -459,49 +491,6 @@ export default function App() {
           </button>
         ))}
       </div>}
-
-      <aside className="results">
-        <div className="tabs">{([["layouts", "Layouts"], ["cost", "Cost"], ["ai", "Ask AI"]] as [Side, string][]).map(([id, name]) => (
-          <button key={id} className={side_ === id ? "on" : ""} onClick={() => setSide(id)}>{name}</button>
-        ))}</div>
-        {side_ === "ai" ? <Chat messages={messages} waiting={waiting} onSend={ask} /> : <div className="body">
-          {side_ === "layouts" && option && <>
-            <h2>Choose a layout</h2>
-            <div className="options">
-              {plan?.options.map((o, i) => (
-                <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => (locked && i !== chosen ? refuse() : setChosen(i))}>
-                  <Thumb site={site} option={o} />
-                  <span><b>{o.label}</b><em>{o.count} plots</em><small>{o.areas[0].pct}% plots · {o.areas[1].pct}% roads</small></span>
-                </button>
-              ))}
-            </div>
-            <h2>Area schedule</h2>
-            <table>
-              <thead><tr><th>Use</th><th>m²</th><th>%</th></tr></thead>
-              <tbody>{option.areas.map((a, i) => (
-                <tr key={a.use}><td><i style={{ background: SWATCH[i] }} />{a.use}</td><td>{fmt(a.sqm)}</td><td>{fmt(a.pct, 1)}</td></tr>
-              ))}</tbody>
-              <tfoot><tr><td>Total</td><td>{fmt(site.area_sqm)}</td><td>100</td></tr></tfoot>
-            </table>
-            <h2>Checks</h2>
-            <ul className="checks">{option.checks.map((c) => <li key={c.name} className={c.ok ? "ok" : "bad"}>{c.name}</li>)}</ul>
-            <p className="note">A design pre-check, not a planning approval. Confirm park, amenity and road rules with your authority.</p>
-          </>}
-          {side_ === "cost" && option && <>
-            <h2>Money estimate</h2>
-            {(Object.keys(RATES) as (keyof typeof RATES)[]).map((k) => (
-              <label className="rate" key={k}>{RATES[k]}
-                <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
-              </label>
-            ))}
-            <Money rates={rates} option={option} earth={earth} sales={sales} />
-          </>}
-        </div>}
-        {option && side_ !== "ai" && <div className="foot">
-          <a className="button primary" href={`/api/export/${site.id}/${chosen}.dxf`}>Download DXF</a>
-          <a className="button" href={`/api/export/${site.id}/${chosen}.geojson`}>GeoJSON</a>
-        </div>}
-      </aside>
 
       {(busy || error || plan?.message) && <div className={error || plan?.message ? "toast error" : "toast"}>{error || plan?.message || `${busy}…`}</div>}
       {plan && settings.road_edge === null && <RoadPicker key={site.id} site={site} guess={edge} name={side} onPick={(n) => set("road_edge", n)} />}

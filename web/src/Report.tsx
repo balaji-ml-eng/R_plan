@@ -102,6 +102,7 @@ export default function Report({ site, option, earth, rates, sales, name, roadSi
                 <tr><td>Topsoil to remove first</td><td>{fmt(earth.topsoil_m3)} m³</td></tr>
                 <tr><td>Deepest cut or fill</td><td>{fmt(earth.max_depth_m, 2)} m</td></tr>
                 <tr><td>Rain water leaving the land</td><td>{fmt(earth.drain.flow_lps)} l/s, drain {fmt(earth.drain.width_m, 2)} × {fmt(earth.drain.width_m, 2)} m</td></tr>
+                {option.ramps && option.ramps.list.length > 0 && <tr><td>Road ramps at 1 in {option.ramps.grade}</td><td>{option.ramps.list.map((r) => `${fmt(r.length_m, 1)} m`).join(", ")}; adds {fmt(option.ramps.fill_m3)} m³ fill, {fmt(option.ramps.cut_m3)} m³ cut</td></tr>}
                 {earth.water && earth.water.drain_length_m > 0 && <tr><td>Drain against neighbouring rain</td><td>{fmt(earth.water.drain_length_m)} m on the {earth.water.sides.join(", ")}</td></tr>}
               </tbody>
             </table>

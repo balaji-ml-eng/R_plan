@@ -14,7 +14,7 @@ from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
 from shapely.geometry.polygon import orient
 
-from . import files, grading, layout, services, checks, neighbourhood, vastu
+from . import files, grading, layout, services, checks, neighbourhood, vastu, ramps
 from .surroundings import Around
 
 DEFAULTS = {"plot_size": "30x40", "road_width": 9.0, "park_pct": 10.0, "amenity_pct": 5.0,
@@ -228,17 +228,19 @@ def plan(site: Site, settings: dict) -> dict:
         def height(x, y, design=design, grid=site.grid):
             i, j = int(np.abs(grid.xs - x).argmin()), int(np.abs(grid.ys - y).argmin())
             return float(design[j, i]) if np.isfinite(design[j, i]) else 1e9
-    level = None
+    near_j = near_i = None
     if site.ground is not None:
-        # Levels for the pipes: cells just outside the land take the nearest level inside it.
-        known = np.isfinite(design) & site.inside
-        _, (near_j, near_i) = distance_transform_edt(~known, return_indices=True)
-        filled = design[near_j, near_i]
-
-        def level(x, y, grid=site.grid):
-            return float(filled[int(np.abs(grid.ys - y).argmin()), int(np.abs(grid.xs - x).argmin())])
+        _, (near_j, near_i) = distance_transform_edt(~(np.isfinite(design) & site.inside), return_indices=True)
     for o in options:
         o["gap"] = s["edge_gap"]
+        level, o["surface"], o["ramps"] = None, None, None
+        if site.ground is not None:
+            o["surface"], o["ramps"] = ramps.build(site.grid, design, site.inside, o["roads"], edge, s["edge_gap"],
+                                                   earth["road_level_m"])
+
+            # Levels for the pipes: cells just outside the land take the nearest level inside it.
+            def level(x, y, grid=site.grid, filled=o["surface"][near_j, near_i]):
+                return float(filled[int(np.abs(grid.ys - y).argmin()), int(np.abs(grid.xs - x).argmin())])
         o["services"] = services.design(site.polygon, edge, o, height, s["vastu"], level)
         o["vastu"] = None
         if s["vastu"]:
@@ -249,7 +251,8 @@ def plan(site: Site, settings: dict) -> dict:
         message = ("No layout passes every check. Try a smaller plot size, a narrower road, "
                    "a lower park or amenity share, or another side for the public road.")
     return {"settings": {**s, "road_edge": edge_id}, "earthwork": earth, "message": message,
-            "options": [_option_json(o) for o in options], "_raw": options, "_levels": levels}
+            "options": [{**_option_json(o), "finished": None if o["surface"] is None else
+                         _sample_grid(site, np.where(site.inside, o["surface"], np.nan))} for o in options], "_raw": options, "_levels": levels}
 
 
 def _rings(geom) -> list:
@@ -279,7 +282,7 @@ def _option_json(o: dict) -> dict:
         "plots": [plot(n, p) for n, p in o["numbered"]],
         "edited": [{**plot(n, p), "to": to} for n, p, to in o["edited"]],
         "roads": _rings(o["roads"]), "park": _rings(o["park"]), "amenity": _rings(o["amenity"]),
-        "services": _services_json(o["services"]), "vastu": o["vastu"],
+        "services": _services_json(o["services"]), "vastu": o["vastu"], "ramps": o["ramps"],
     }
 
 

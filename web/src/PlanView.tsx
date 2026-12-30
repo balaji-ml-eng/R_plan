@@ -121,6 +121,12 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
           {option?.park.map((r, i) => <Label key={i} ring={r[0]} title="PARK" back={INK.park} />)}
 
           {option && <Services option={option} px={px} />}
+          {option?.ramps?.list.map((r, i) => (
+            <g key={i} transform={`translate(${inward(site.boundary, r).join(" ")})`} pointerEvents="none">
+              <rect x={-5.2} y={-1.3} width={10.4} height={2.6} rx={0.4} fill="#6b4a12" />
+              <text fontSize={1.3} fontWeight={600} fill="#fff" textAnchor="middle" dominantBaseline="central">RAMP 1:{option.ramps!.grade}</text>
+            </g>
+          ))}
 
           <path d={pathOf([site.boundary])} fill="none" stroke={INK.boundary} strokeWidth={px * 2.2} strokeDasharray={`${px * 16} ${px * 4} ${px * 3} ${px * 4}`} />
           {site.edges.map((e, i) => (
@@ -135,11 +141,11 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
           <svg className="north" viewBox="-12 -16 24 32" aria-label="North is up"><circle r="10" fill="none" stroke="currentColor" /><path d="M0-10 5 6 0 3Z" fill="currentColor" /><path d="M0-10-5 6 0 3Z" fill="none" stroke="currentColor" /><text y="-11" fill="currentColor">N</text></svg>
           <div className="scale"><i style={{ width: scale / px }} />{scale} m</div>
         </div>
-        {option && <ul className="legend">
-          {LEGEND.map(([name, mark]) => <li key={name}><svg viewBox="0 0 16 10">{mark}</svg>{name}</li>)}
-        </ul>}
         {plot && <div className="readout"><b>Plot {plot.no}</b>{fmt(plot.sqft)} sq ft · {fmt(plot.sqft / 10.7639, 1)} m²{plot.faces ? ` · faces ${plot.faces.toLowerCase()}` : ""}</div>}
       </div>
+      {option && <ul className="mapkey">
+        {LEGEND.map(([name, mark]) => <li key={name}><svg viewBox="0 0 16 10">{mark}</svg>{name}</li>)}
+      </ul>}
       <div className="titleblock">
         <div><small>Proposed layout plan</small><b>{site.name}</b></div>
         <div><small>Site area</small><b>{fmt(site.area_sqm)} m² · {fmt(site.acres, 2)} ac</b></div>
@@ -148,6 +154,13 @@ export default function PlanView({ site, option, edge, onEdge, onPick }: Props) 
       </div>
     </div>
   );
+}
+
+/** A point 5 m from a ramp towards the middle of the land, in drawing coordinates. */
+function inward(ring: [number, number][], r: { x: number; y: number }): [number, number] {
+  const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+  const d = Math.hypot(cx - r.x, cy - r.y) || 1;
+  return [r.x + ((cx - r.x) / d) * 5, -(r.y + ((cy - r.y) / d) * 5)];
 }
 
 const UTILITY_FILL: Record<string, string> = { club: "#d39378", cabin: "#d39378", transformer: "#ecd08a", tank: "#b5d4e6", stp: "#b9cdc4", play: "#eed3ae", sump: "#8fc1dd" };

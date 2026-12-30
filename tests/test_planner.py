@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, Point, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -12,7 +13,7 @@ import laspy
 import rasterio
 from rasterio.transform import from_origin
 
-from planner import assistant, files, grading, layout, project, sample, services, store, surroundings, underground, vastu  # noqa: E402
+from planner import assistant, files, grading, layout, project, ramps, sample, services, store, surroundings, underground, vastu  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -210,6 +211,23 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(store.listing(), [])
             finally:
                 store.ROOT = kept
+
+    def test_ramps_are_gentle(self):
+        land = Polygon([(0, 0), (40, 0), (40, 60), (0, 60)])
+        grid = files.Grid(land)
+        inside = shapely.contains_xy(land, grid.X, grid.Y)
+        # A one metre step across a road, one metre above the public road.
+        design = np.where(grid.Y < 30, 101.0, 102.0)
+        roads = Polygon([(15, 0), (24, 0), (24, 60), (15, 60)])
+        surface, found = ramps.build(grid, design, inside, roads, LineString([(0, 0), (40, 0)]), 0.0, 100.0)
+        road = inside & shapely.contains_xy(roads, grid.X, grid.Y)
+        for axis in (0, 1):
+            step = np.abs(np.diff(surface, axis=axis))
+            both = road[1:, :] & road[:-1, :] if axis == 0 else road[:, 1:] & road[:, :-1]
+            self.assertLessEqual(float(step[both].max()), ramps.GRADE * grid.cell + 1e-6)
+        self.assertLess(float(surface[road & (grid.Y < 1)].max()), 100.2)
+        self.assertTrue(any(r["entrance"] for r in found["list"]))
+        self.assertTrue(np.allclose(surface[~road], design[~road]))
 
     def test_neighbouring_land(self):
         # Ground rising to the east: rain comes in from that side until our land stands above it.

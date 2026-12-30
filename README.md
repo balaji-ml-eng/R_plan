@@ -24,7 +24,7 @@ The first run needs an internet connection and takes a few minutes. The design a
 
 ## What it places
 
-Street light poles, footpaths, storm water drains, water and sewer lines, manholes, rainwater recharge pits, compound wall, entrance gate, security cabin, transformer yard, overhead water tank, sewage treatment plant, club house and children's play area. The **Services** tab lists the quantities.
+Street light poles, footpaths, storm water drains, water and sewer lines, manholes, rainwater recharge pits, compound wall, entrance gate, security cabin, transformer yard, overhead water tank, sewage treatment plant, club house and children's play area. **Services** lists the quantities.
 
 These are planning positions for budgeting and discussion, not engineering design: pipe sizes, drain gradients, electrical load and plant capacity need the respective engineers. Houses, cars and trees are illustrations.
 
@@ -42,7 +42,7 @@ The road level is read from the DTM unless you type a surveyed one. You also get
 
 ## Site check and surroundings
 
-The Levelling tab lists the questions a site engineer asks, each marked done, needs action, or needs more information: slope, hollows, water channels, outside rain, sewer fall to the road, fill under houses, retaining walls, neighbours, trees on the land, flood level, soil, ground water and legal setbacks.
+**Levelling** lists the questions a site engineer asks, each marked done, needs action, or needs more information: slope, hollows, water channels, outside rain, sewer fall to the road, fill under houses, retaining walls, neighbours, trees on the land, flood level, soil, ground water and legal setbacks.
 
 With a DTM, DSM and aerial photo that reach beyond the boundary, the 3D view also shows the real neighbourhood: photo ground, trees, and buildings as plain blocks. Building shapes and tree positions are estimated from the survey, so treat them as context, not as measurements.
 
@@ -83,6 +83,10 @@ Press **Save** to keep a piece of land with its design. Saved projects are liste
 ## Client report
 
 Press **Report** to see one document with the layout drawing, land use, plot schedule, levelling, site check, services and money estimate. **Print / Save as PDF** turns it into a PDF. Buyer names are left out.
+
+## Road ramps
+
+Where a road crosses a step in the levelled ground, or meets the public road at another level, it is ramped at 1 in 12. The ramps show in 3D and in the drawing, their length and rise are listed under **Levelling**, and the level sheet includes them.
 
 ## Under the ground
 

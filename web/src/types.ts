@@ -35,7 +35,11 @@ export interface Services {
   manholes: Pt[]; pits: Pt[]; gates: { x: number; y: number; angle: number; width: number }[];
   utilities: Utility[]; schedule: { item: string; qty: number; unit: string }[]; missing: string[];
 }
+export interface Ramps { list: { x: number; y: number; rise_m: number; length_m: number; entrance: boolean }[]; fill_m3: number; cut_m3: number; grade: number }
 export interface Option {
+  ramps: Ramps | null;
+  /** Finished ground with the road ramps of this layout. */
+  finished: (number | null)[][] | null;
   services: Services;
   vastu: Vastu | null;
   edited: Edited[];
