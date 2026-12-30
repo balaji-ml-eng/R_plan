@@ -23,6 +23,10 @@ export interface Sewer {
   length: number; max_depth: number; to: string; across_plots: number;
   outfall: { x: number; y: number; depth: number; invert: number };
 }
+export interface Sale { status: "booked" | "sold"; buyer: string; rate: number | null; /** Middle of the plot when it was marked. */ x: number; y: number }
+export type Sales = Record<number, Sale>;
+export interface Summary { plots: number; booked: number; sold: number }
+export interface Project extends Partial<Summary> { id: string; name: string; saved: number }
 export interface Services {
   underground: Sewer | null;
   footpaths: Rings[]; drains: Pt[][]; water: Pt[][]; sewer: Pt[][]; wall: Pt[][];

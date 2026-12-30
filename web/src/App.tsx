@@ -9,7 +9,9 @@ import { setTheme, THEMES } from "./themes";
 import Levels, { earthCost } from "./Levels";
 import RoadPicker from "./RoadPicker";
 import { plotFeet } from "./design";
-import type { Earthwork, Option, Plan, Settings, Site, Plot } from "./types";
+import SalesView from "./SalesView";
+import { priceOf } from "./sales";
+import type { Earthwork, Option, Plan, Project, Sales, Settings, Site, Plot } from "./types";
 
 const START: Settings = {
   plot_size: "30x40", road_width: 9, park_pct: 10, amenity_pct: 5, edge_gap: 1,
@@ -20,11 +22,11 @@ const START: Settings = {
 const GROUND = ["slope_pct", "max_depth", "bulking", "topsoil_m", "above_road", "road_level", "flood_level", "rain_mm", "level_choice"];
 const RATES = { sale: "Selling price, ₹ per sq ft", land: "Land cost, ₹ total", road: "Road works, ₹ per m²", cut: "Cutting, ₹ per m³", fill: "Filling and compacting, ₹ per m³",
   buy: "Soil bought and brought in, ₹ per m³", cart: "Spare soil carted away, ₹ per m³", topsoil: "Topsoil removal, ₹ per m³", wall: "Retaining wall, ₹ per m² of face",
-  drain: "Rain drain along the edge, ₹ per m" };
+  drain: "Rain drain along the edge, ₹ per m", corner: "Extra price for a corner plot, %" };
 interface Edit { option: string; no: number; to: "park" | "amenity" | "empty" }
 interface Design { settings: Settings; edits: Edit[] }
 export type Rates = Partial<Record<keyof typeof RATES, string>>;
-type View = "3d" | "plan";
+type View = "3d" | "plan" | "sales";
 type Tab = "data" | "design" | "level" | "services";
 type Side = "layouts" | "cost" | "ai";
 const TABS: [Tab, string, string][] = [
@@ -67,6 +69,8 @@ export default function App() {
   const [waiting, setWaiting] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
+  // The settings the shown drawing was made from.
+  const [planFor, setPlanFor] = useState<Design | null>(null);
   const [chosen, setChosen] = useState(0);
   const [view, setView] = useState<View>((params.get("view") as View) || "3d");
   const [tab, setTab] = useState<Tab>((params.get("tab") as Tab) || "design");
@@ -81,9 +85,20 @@ export default function App() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [rates, setRates] = useState<Rates>({});
+  const [sales, setSales] = useState<Sales>({});
+  // The saved project this land belongs to, if it has been saved.
+  const projectId = useRef<string | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const loaded = useRef("");
+  const [name, setName] = useState("");
+  const [saved, setSaved] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const wanted = useRef("");
+  // Booked and sold plots are known by number, so the drawing must not change under them.
+  const locked = Object.keys(sales).length > 0;
   const latest = useRef(0);
 
-  const load = useCallback(async (chosenFiles?: File[], code?: string) => {
+  const load = useCallback(async (chosenFiles?: File[], code?: string, project?: string) => {
     setError("");
     setDialog(true);
     setProgress("reading");
@@ -91,13 +106,23 @@ export default function App() {
       const body = new FormData();
       chosenFiles?.forEach((f) => body.append("uploads", f));
       if (code) body.append("epsg", code);
-      const next = await call<Site>(chosenFiles ? "/api/site" : "/api/sample", { method: "POST", body: chosenFiles ? body : undefined });
+      const next = await call<Site & { project?: string; saved?: any }>(project ? `/api/open/${project}` : chosenFiles ? "/api/site" : "/api/sample",
+        { method: "POST", body: chosenFiles ? body : undefined });
+      const state = next.saved;
+      wanted.current = state?.layout ?? "";
+      projectId.current = next.project ?? null;
+      loaded.current = next.id;
+      setName(next.name);
+      setSaved(project ? "Saved" : "");
+      setSales(state?.sales ?? {});
+      if (state?.rates) setRates(state.rates);
       setProgress("designing");
       setPlan(null);
       setChosen(0);
       setPicked(null);
       if (!params.has("stage")) { setStage(0); setPlaying(true); }
-      setDesign((d) => ({ settings: { ...d.settings, road_edge: null, road_level: null, flood_level: null, level_choice: "road" }, edits: [] }));
+      setDesign((d) => state?.settings ? { settings: { ...START, ...state.settings }, edits: state.edits ?? [] }
+        : { settings: { ...d.settings, road_edge: null, road_level: null, flood_level: null, level_choice: "road" }, edits: [] });
       setHistory([]);
       setSite(next);
     } catch (e) {
@@ -121,7 +146,10 @@ export default function App() {
         });
         if (ticket !== latest.current) return;
         setPlan(next);
-        setChosen((c) => Math.min(c, Math.max(0, next.options.length - 1)));
+        setPlanFor(design);
+        const reopened = next.options.findIndex((o) => o.label === wanted.current);
+        wanted.current = "";
+        setChosen((c) => reopened >= 0 ? reopened : Math.min(c, Math.max(0, next.options.length - 1)));
         setProgress("idle");
         setDialog(params.has("load"));
         setFiles([]);
@@ -145,10 +173,59 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [playing, stage, plan]);
 
+  const refuse = () => {
+    setError("Some plots are booked or sold, so the design is locked. Mark them available under Sales to change it.");
+    setTimeout(() => setError(""), 6000);
+  };
+
+  const save = (quiet = false) => {
+    if (!site || stale || !plan?.options[chosen]) return;
+    const plots = plan.options[chosen].count;
+    const marks = Object.values(sales);
+    setSaved("Saving…");
+    const state = { settings, edits, layout: plan.options[chosen].label, rates, sales,
+      summary: { plots, booked: marks.filter((s) => s.status === "booked").length, sold: marks.filter((s) => s.status === "sold").length } };
+    saving.current = saving.current.then(async () => {
+      if (loaded.current !== site.id) return;
+      try {
+        const result = await call<{ id: string }>(`/api/save/${site.id}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: projectId.current, name, state }),
+        });
+        if (loaded.current !== site.id) return;
+        projectId.current = result.id;
+        setSaved("Saved");
+      } catch (e) {
+        setSaved("Not saved");
+        if (!quiet) setError((e as Error).message);
+      }
+    });
+  };
+
+  // A saved project keeps itself up to date, and the first booking saves a new one.
+  useEffect(() => {
+    if (!plan || (!projectId.current && !locked)) return;
+    const timer = setTimeout(() => save(true), 800);
+    return () => clearTimeout(timer);
+  }, [design, chosen, rates, sales, name, plan, planFor]);
+
+  // The opening page lists what has been saved.
+  useEffect(() => {
+    if (!site) call<Project[]>("/api/projects").then(setProjects).catch(() => setProjects([]));
+  }, [site]);
+
+  const remove = async (project: Project) => {
+    if (!confirm(`Delete the saved project "${project.name}" and its sales records? This cannot be undone.`)) return;
+    await call(`/api/projects/${project.id}`, { method: "DELETE" });
+    setProjects((list) => list.filter((p) => p.id !== project.id));
+  };
+
   // A new layout rule renumbers the plots, so plot edits are cleared with it.
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+    locked && !GROUND.includes(key) ? refuse() :
     change((d) => ({ settings: { ...d.settings, [key]: value }, edits: GROUND.includes(key) ? d.edits : [] }));
   const option = plan?.options[chosen] ?? null;
+  // While a new drawing is being made, the plot numbers on screen are about to change.
+  const stale = planFor !== design;
   // Looking under the ground needs the finished layout in the 3D view.
   useEffect(() => {
     if (layers.underground) { setView("3d"); setPlaying(false); setStage(4); }
@@ -158,6 +235,7 @@ export default function App() {
 
   const editPlot = (no: number, to: Edit["to"] | "plot") => {
     if (!option) return;
+    if (sales[no] && to !== "plot") return refuse();
     change((d) => ({ ...d, edits: [...d.edits.filter((e) => !(e.option === option.label && e.no === no)),
       ...(to === "plot" ? [] : [{ option: option.label, no, to }])] }));
     setPicked(null);
@@ -183,6 +261,7 @@ export default function App() {
           if (found >= 0) set("road_edge", found);
         } else if (a.type === "plot") editPlot(a.no, a.to);
         else if (a.type === "layer") setLayers((l) => ({ ...l, [a.key]: a.value }));
+        else if (locked && ["option", "undo", "reset"].includes(a.type)) refuse();
         else if (a.type === "option") setChosen(Math.min(a.value - 1, (plan?.options.length ?? 1) - 1));
         else if (a.type === "undo") undo();
         else if (a.type === "reset") change((d) => ({ ...d, edits: [] }));
@@ -221,7 +300,14 @@ export default function App() {
     <div className="start"
       onDragOver={(e) => { e.preventDefault(); if (!dialog && e.dataTransfer.types.includes("Files")) openLoad(); }}
       onDrop={(e) => e.preventDefault()}>
-      <Home onLoad={openLoad} onSample={() => load()} busy={progress !== "idle"} />
+      <Home onLoad={openLoad} onSample={() => load()} busy={progress !== "idle"} saved={projects.length > 0 && (
+        <ul className="saved">{projects.slice(0, 5).map((p) => (
+          <li key={p.id}>
+            <button onClick={() => load(undefined, undefined, p.id)} disabled={progress !== "idle"}><b>{p.name}</b><span>{p.plots ?? 0} plots · {p.sold ?? 0} sold · {p.booked ?? 0} booked</span></button>
+            <button title="Delete this saved project" onClick={() => remove(p)}>×</button>
+          </li>
+        ))}</ul>
+      )} />
       {sheet}
     </div>
   );
@@ -229,14 +315,15 @@ export default function App() {
   const geo = cursor && { lat: site.geo.lat + cursor.y * site.geo.dlat, lon: site.geo.lon + cursor.x * site.geo.dlon };
 
   return (
-    <div className={`app${open ? "" : " closed"}${view === "3d" ? " model" : ""}`}
+    <div className={`app${open ? "" : " closed"}${view === "3d" ? " model" : ""}${view === "sales" ? " sales" : ""}`}
       onDragOver={(e) => { e.preventDefault(); if (!dialog && e.dataTransfer.types.includes("Files")) openLoad(); }}
       onDrop={(e) => e.preventDefault()}>
       <div className="map">
         {view === "3d"
           ? (plan && <Scene3D ref={scene} site={site} earth={earth} option={option} stage={stage} layers={layers} stretch={stretch} theme={theme} onPick={setPicked}
               onCursor={setCursor} onHeading={setHeading} />)
-          : <PlanView site={site} option={option} edge={edge} onEdge={(i) => set("road_edge", i)} onPick={setPicked} />}
+          : view === "plan" ? <PlanView site={site} option={option} edge={edge} onEdge={(i) => set("road_edge", i)} onPick={setPicked} />
+          : option && <SalesView site={site} option={option} stale={stale} sales={sales} rates={rates} name={name} saved={saved} onName={setName} onSave={() => save()} onRates={setRates} onSales={setSales} />}
       </div>
 
       {open && <aside className="panel">
@@ -329,6 +416,7 @@ export default function App() {
         <div className="pill">
           <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D model</button>
           <button className={view === "plan" ? "on" : ""} onClick={() => setView("plan")}>2D drawing</button>
+          <button className={view === "sales" ? "on" : ""} onClick={() => setView("sales")}>Sales</button>
         </div>
         {option && <div className="kpis">
           <div><b>{option.count}</b><span>plots</span></div>
@@ -341,7 +429,8 @@ export default function App() {
             <button key={t.id} title={t.name} className={theme === t.id ? "on" : ""} style={{ background: t.swatch }}
               onClick={() => { setThemeId(setTheme(t.id)); localStorage.setItem("theme", t.id); }} />
           ))}</div>
-          <button className="bar-button" onClick={undo} disabled={!history.length}>Undo</button>
+          <button className="bar-button" onClick={undo} disabled={!history.length || locked}>Undo</button>
+          <button className="bar-button" onClick={() => save()} disabled={!plan || stale}>{saved === "Saved" ? "Saved" : "Save"}</button>
           <button className="bar-button solid" onClick={openLoad}>Load land data</button>
         </div>
       </header>
@@ -377,7 +466,7 @@ export default function App() {
             <h2>Choose a layout</h2>
             <div className="options">
               {plan?.options.map((o, i) => (
-                <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => setChosen(i)}>
+                <button key={o.label} className={i === chosen ? "on" : ""} onClick={() => (locked && i !== chosen ? refuse() : setChosen(i))}>
                   <Thumb site={site} option={o} />
                   <span><b>{o.label}</b><em>{o.count} plots</em><small>{o.areas[0].pct}% plots · {o.areas[1].pct}% roads</small></span>
                 </button>
@@ -402,7 +491,7 @@ export default function App() {
                 <input type="number" min={0} value={rates[k] ?? ""} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} />
               </label>
             ))}
-            <Money rates={rates} option={option} earth={earth} />
+            <Money rates={rates} option={option} earth={earth} sales={sales} />
           </>}
         </div>}
         {option && side_ !== "ai" && <div className="foot">
@@ -455,10 +544,10 @@ function Icon({ d }: { d: string }) {
   return <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"><path d={d} /></svg>;
 }
 
-function Money({ rates, option, earth }: { rates: Rates; option: Option; earth: Earthwork | null }) {
+function Money({ rates, option, earth, sales: marks }: { rates: Rates; option: Option; earth: Earthwork | null; sales: Sales }) {
   const n = (k: keyof Rates) => Number(rates[k]) || 0;
   if (!n("sale")) return <p className="hint">Enter a selling price to see the estimate.</p>;
-  const sales = option.saleable_sqm * 10.7639 * n("sale");
+  const sales = option.plots.reduce((sum, p) => sum + priceOf(p, marks, n("sale"), n("corner")), 0);
   const soil = earth ? earthCost(earth, rates) : 0;
   const cost = n("land") + option.road_sqm * n("road") + soil;
   return (

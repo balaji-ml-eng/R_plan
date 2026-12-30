@@ -3,5 +3,6 @@ __pycache__/
 node_modules/
 web/dist/
 sample_land/
+projects/
 *.log
 .env

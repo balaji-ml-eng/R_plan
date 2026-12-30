@@ -12,7 +12,7 @@ import laspy
 import rasterio
 from rasterio.transform import from_origin
 
-from planner import assistant, files, grading, layout, project, sample, services, surroundings, underground, vastu  # noqa: E402
+from planner import assistant, files, grading, layout, project, sample, services, store, surroundings, underground, vastu  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -191,6 +191,25 @@ class CommandTests(unittest.TestCase):
         for x in (10, 50):
             self.assertTrue(any(m["x"] == x and m["y"] == 60 for m in net["manholes"]))
         self.assertGreater(net["length"], 150)
+
+    def test_saved_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            survey = Path(tmp) / "boundary.kml"
+            survey.write_text("<kml/>", encoding="utf-8")
+            kept, store.ROOT = store.ROOT, Path(tmp) / "projects"
+            try:
+                source = {"files": {"boundary": survey}, "epsg": None, "sample": False}
+                pid = store.save(None, "North field", source, {"summary": {"plots": 9, "sold": 0, "booked": 0}})
+                survey.unlink()
+                store.save(pid, "North field", source, {"summary": {"plots": 9, "sold": 2, "booked": 1}})
+                self.assertTrue(store.files_of(pid)["boundary"].is_file())
+                self.assertEqual([(p["name"], p["sold"]) for p in store.listing()], [("North field", 2)])
+                with self.assertRaises(files.InputError):
+                    store.read("../../etc")
+                store.delete(pid)
+                self.assertEqual(store.listing(), [])
+            finally:
+                store.ROOT = kept
 
     def test_neighbouring_land(self):
         # Ground rising to the east: rain comes in from that side until our land stands above it.

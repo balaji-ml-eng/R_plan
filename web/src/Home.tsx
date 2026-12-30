@@ -69,7 +69,7 @@ function Compare() {
 }
 
 /** Opening page: the product film, what the product does, and the two ways to start. */
-export default function Home({ onLoad, onSample, busy }: { onLoad: () => void; onSample: () => void; busy: boolean }) {
+export default function Home({ onLoad, onSample, busy, saved }: { onLoad: () => void; onSample: () => void; busy: boolean; saved?: React.ReactNode }) {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [time, setTime] = useState(still ? LENGTH : 0);
   const [solid, setSolid] = useState(false);
@@ -102,6 +102,7 @@ export default function Home({ onLoad, onSample, busy }: { onLoad: () => void; o
           <h1>Where land becomes <em>a neighbourhood.</em></h1>
           <p>Give it the survey of one piece of land. It levels the ground, then draws the roads, house plots, park and site services.</p>
           {start}
+          {saved}
         </div>
         <ol>{STEPS.map(([from, name, detail], i) => {
           const end = STEPS[i + 1]?.[0] ?? LENGTH;
