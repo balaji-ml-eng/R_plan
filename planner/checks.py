@@ -63,7 +63,7 @@ def run(site, earth: dict, design: np.ndarray, road: int) -> list[dict]:
     far = int(np.argmax(away))
     invert = float(finished[far]) - SEWER_COVER - float(away[far]) / SEWER_FALL
     public = earth["road_level_m"] - ROAD_SEWER_DEPTH
-    out.append(_item("Sewer by gravity", "ok" if invert >= public else "act",
+    out.append(_item("Public sewer by gravity", "ok" if invert >= public else "act",
                      f"The sewer reaches the road side at {invert:.2f} m. The public sewer is assumed at {public:.2f} m " +
                      ("so it can flow without a pump." if invert >= public else
                       f"({public - invert:.2f} m higher than ours), so it needs a pump or its own treatment plant.")))

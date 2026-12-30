@@ -281,7 +281,7 @@ class CommandTests(unittest.TestCase):
             site = project.load_site("s", d / "boundary.kml", dtm=d / "dtm.tif", dsm=d / "dsm.tif")
             items = project.plan(site, {})["earthwork"]["checks"]
         titles = [c["title"] for c in items]
-        self.assertIn("Sewer by gravity", titles)
+        self.assertIn("Public sewer by gravity", titles)
         self.assertIn("Soil strength", titles)
         self.assertTrue(all(c["status"] in ("ok", "act", "unknown") and c["text"] for c in items))
 

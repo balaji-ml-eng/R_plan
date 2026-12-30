@@ -80,6 +80,10 @@ Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.
 
 Press **Save** to keep a piece of land with its design. Saved projects are listed on the opening page. The **Sales** view marks each plot available, booked or sold, with the buyer and rate, shows the income and downloads the list as CSV. While any plot is booked or sold the design is locked, so plot numbers do not change under a buyer. Projects are stored in the `projects` folder on your computer (set `AAKAR_PROJECTS` to use another folder) and are never committed. There is no login, so run it only on a computer you trust, and keep a copy of that folder as a backup.
 
+## Client report
+
+Press **Report** to see one document with the layout drawing, land use, plot schedule, levelling, site check, services and money estimate. **Print / Save as PDF** turns it into a PDF. Buyer names are left out.
+
 ## Under the ground
 
 Open **Services** and tick **See sewer, water and drains in 3D**. The ground turns to glass and shows the sewer with each manhole's depth, the water line and the rain drains. The sewer falls 1 in 150 to the treatment plant, at least 1.05 m deep, with a manhole every 30 m or less. Depths are drawn 3 times deeper than real so they can be seen; the figures are real. Manhole depths also go into the DXF. Pipe sizes and loads need an engineer.

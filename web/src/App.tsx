@@ -10,6 +10,7 @@ import Levels, { earthCost } from "./Levels";
 import RoadPicker from "./RoadPicker";
 import { plotFeet } from "./design";
 import SalesView from "./SalesView";
+import Report from "./Report";
 import { priceOf } from "./sales";
 import type { Earthwork, Option, Plan, Project, Sales, Settings, Site, Plot } from "./types";
 
@@ -94,6 +95,7 @@ export default function App() {
   const [saved, setSaved] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const wanted = useRef("");
+  const [report, setReport] = useState(false);
   // Booked and sold plots are known by number, so the drawing must not change under them.
   const locked = Object.keys(sales).length > 0;
   const latest = useRef(0);
@@ -429,6 +431,7 @@ export default function App() {
             <button key={t.id} title={t.name} className={theme === t.id ? "on" : ""} style={{ background: t.swatch }}
               onClick={() => { setThemeId(setTheme(t.id)); localStorage.setItem("theme", t.id); }} />
           ))}</div>
+          <button className="bar-button" onClick={() => setReport(true)} disabled={!option || stale}>Report</button>
           <button className="bar-button" onClick={undo} disabled={!history.length || locked}>Undo</button>
           <button className="bar-button" onClick={() => save()} disabled={!plan || stale}>{saved === "Saved" ? "Saved" : "Save"}</button>
           <button className="bar-button solid" onClick={openLoad}>Load land data</button>
@@ -512,6 +515,8 @@ export default function App() {
         </div>
       </div>}
 
+      {report && option && <Report site={site} option={option} earth={earth} rates={rates} sales={sales} name={name || site.name}
+        roadSide={side(site.edges[edge])} onClose={() => setReport(false)} />}
       {sheet}
 
       {cursor?.plot && !current && <div className="readout"><b>Plot {cursor.plot.no}{cursor.plot.corner ? " · corner" : ""}</b><span>{plotSize(cursor.plot)}</span><span>{fmt(cursor.plot.sqft)} sq ft</span><span>{fmt(cursor.plot.sqft / 10.7639, 1)} m²</span></div>}
