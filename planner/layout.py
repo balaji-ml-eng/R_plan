@@ -252,6 +252,22 @@ def _fill_leftover(inner, roads_x, roads, plots, reserved, width, pw, pd):
     return plots, cores
 
 
+def _centres(cand, roads, width):
+    """The middle line of each road, for the pipes that run under it."""
+    if roads.is_empty:
+        return []
+    minx, miny, maxx, maxy = roads.bounds
+    lines = [LineString([(x + width / 2, miny - 1), (x + width / 2, maxy + 1)]) for x in cand["roads_x"]]
+    if cand["link"] is not None and not cand["link"].is_empty:
+        low, high = cand["link"].bounds[1], cand["link"].bounds[3]
+        lines.append(LineString([(minx - 1, (low + high) / 2), (maxx + 1, (low + high) / 2)]))
+    out = []
+    for line in lines:
+        hit = line.intersection(roads)
+        out += [g for g in getattr(hit, "geoms", [hit]) if g.geom_type == "LineString" and g.length > 3]
+    return out
+
+
 def _measure(boundary, cand, plots, roads, park, amenity, size, settings):
     gross = boundary.area
     sell = sum(p.area for p in plots)
@@ -340,6 +356,7 @@ def design_layouts(boundary: Polygon, road_edge: LineString, settings: dict) -> 
         if not result["passed"]:
             return None
         back = lambda g: affinity.rotate(g, -turn, origin=origin)
+        result["centres"] = [back(line) for line in _centres(cand, roads, width)]
         result["plots"] = [back(p) for p in result["plots"]]
         result["cores"] = {p.wkb: back(c) for p, c in zip(result["plots"], cores)}
         for key in ("roads", "park", "amenity"):

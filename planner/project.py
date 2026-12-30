@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+from scipy.ndimage import distance_transform_edt
 from pyproj import CRS, Transformer
 from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
@@ -227,9 +228,18 @@ def plan(site: Site, settings: dict) -> dict:
         def height(x, y, design=design, grid=site.grid):
             i, j = int(np.abs(grid.xs - x).argmin()), int(np.abs(grid.ys - y).argmin())
             return float(design[j, i]) if np.isfinite(design[j, i]) else 1e9
+    level = None
+    if site.ground is not None:
+        # Levels for the pipes: cells just outside the land take the nearest level inside it.
+        known = np.isfinite(design) & site.inside
+        _, (near_j, near_i) = distance_transform_edt(~known, return_indices=True)
+        filled = design[near_j, near_i]
+
+        def level(x, y, grid=site.grid):
+            return float(filled[int(np.abs(grid.ys - y).argmin()), int(np.abs(grid.xs - x).argmin())])
     for o in options:
         o["gap"] = s["edge_gap"]
-        o["services"] = services.design(site.polygon, edge, o, height, s["vastu"])
+        o["services"] = services.design(site.polygon, edge, o, height, s["vastu"], level)
         o["vastu"] = None
         if s["vastu"]:
             o["vastu"] = vastu.assess(site.polygon, edge, o, None if earth is None else design, site.grid, site.inside)
@@ -280,7 +290,7 @@ def _services_json(s: dict) -> dict:
         "footpaths": _rings(s["footpaths"]), "drains": lines(s["drains"]), "water": lines(s["water"]),
         "sewer": lines(s["sewer"]), "wall": lines(s["wall"]),
         "poles": [[*point(p), round(a, 3)] for p, a in s["poles"]],
-        "manholes": [point(p) for p in s["manholes"]], "pits": [point(p) for p in s["pits"]],
+        "manholes": [point(p) for p in s["manholes"]], "underground": s["underground"], "pits": [point(p) for p in s["pits"]],
         "gates": s["gates"], "schedule": s["schedule"], "missing": s["missing"],
         "utilities": [{**{k: u[k] for k in ("kind", "name", "w", "d", "x", "y", "angle")},
                        "rings": _rings(u["shape"])[0]} for u in s["utilities"]],
@@ -351,6 +361,9 @@ def export_dxf(site: Site, option: dict, path: Path) -> None:
                                   ("MANHOLE", s["manholes"], 0.45), ("RWH_PIT", s["pits"], 0.6)):
         for p in points:
             msp.add_circle((p.x + ox, p.y + oy), radius, dxfattribs={"layer": layer})
+    for m in (s["underground"] or {}).get("manholes", []):
+        msp.add_text(f"{m['depth']:.2f} m deep", height=0.6, dxfattribs={"layer": "MANHOLE"}).set_placement(
+            (m["x"] + ox + 0.7, m["y"] + oy))
     for u in s["utilities"]:
         draw(u["shape"], "UTILITIES")
         msp.add_text(u["name"], height=0.7, dxfattribs={"layer": "LABELS"}).set_placement(

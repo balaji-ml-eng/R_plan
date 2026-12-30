@@ -12,6 +12,8 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.prepared import prep
 
+from . import underground
+
 FOOTPATH = 1.5
 # Vastu places for water and power. The sewage plant stays at the low point so sewage flows by gravity.
 VASTU_PLACES = {"tank": "sw", "transformer": "se"}
@@ -69,7 +71,7 @@ def _fit(region, width: float, depth: float, angle: float, score) -> Polygon | N
     return best
 
 
-def design(land: Polygon, road_edge: LineString, option: dict, height=None, vastu: bool = False) -> dict:
+def design(land: Polygon, road_edge: LineString, option: dict, height=None, vastu: bool = False, level=None) -> dict:
     """Place every service. `height(x, y)` gives finished ground level when terrain is known."""
     roads, park, amenity = option["roads"], option["park"], option["amenity"]
     plots = unary_union([p for _, p in option["numbered"]])
@@ -86,7 +88,6 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None, vast
         target = carriage.representative_point() if carriage.is_empty else carriage.exterior.interpolate(
             carriage.exterior.project(p)) if carriage.geom_type == "Polygon" else carriage.representative_point()
         poles.append((p, math.atan2(target.y - p.y, target.x - p.x)))
-    manholes = _spaced(sewer, 30, 18)
     pits = _spaced(_lines(roads.buffer(-0.7, join_style=2)), 45, 30)
 
     (ax, ay), (bx, by) = road_edge.coords[0], road_edge.coords[-1]
@@ -133,6 +134,15 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None, vast
             if found is not None:
                 break
 
+    # Sewage flows to the treatment plant, or to the public road when there is no room for one.
+    plant = next((u["shape"].centroid for u in utilities if u["kind"] == "stp"), None)
+    network = underground.sewer(option.get("centres", []), plant or entry, level or (lambda x, y: 0.0), plots)
+    manholes = []
+    if network:
+        network["to"] = "treatment plant" if plant else "public sewer at the road"
+        sewer = [LineString([p[0:2], p[3:5]]) for p in network["pipes"]]
+        manholes = [Point(m["x"], m["y"]) for m in network["manholes"]]
+
     length = lambda lines: round(sum(line.length for line in lines))
     have = {u["kind"] for u in utilities}
     schedule = [
@@ -144,7 +154,7 @@ def design(land: Polygon, road_edge: LineString, option: dict, height=None, vast
     ] + [(name, int(kind in have), "nos") for kind, name, *_ in wanted]
     return {
         "footpaths": footpaths, "drains": drains, "water": water, "sewer": sewer, "poles": poles,
-        "manholes": manholes, "pits": pits, "gates": gates, "wall": wall, "utilities": utilities,
+        "manholes": manholes, "underground": network, "pits": pits, "gates": gates, "wall": wall, "utilities": utilities,
         "schedule": [{"item": i, "qty": q, "unit": u} for i, q, u in schedule],
         "missing": [name for kind, name, *_ in wanted if kind not in have],
     }

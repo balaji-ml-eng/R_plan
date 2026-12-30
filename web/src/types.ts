@@ -16,7 +16,15 @@ export interface Plot { no: number; rings: Rings; sqft: number; /** The rectangl
 export interface Vastu { score: number; facing: Record<string, number>; items: { title: string; ok: boolean; text: string }[] }
 export interface Edited extends Plot { to: "park" | "amenity" | "empty" }
 export interface Utility { kind: string; name: string; w: number; d: number; x: number; y: number; angle: number; rings: Rings }
+export interface Sewer {
+  /** x, y and depth at the upper end, then the same at the lower end. */
+  pipes: [number, number, number, number, number, number][];
+  manholes: { x: number; y: number; depth: number; invert: number }[];
+  length: number; max_depth: number; to: string; across_plots: number;
+  outfall: { x: number; y: number; depth: number; invert: number };
+}
 export interface Services {
+  underground: Sewer | null;
   footpaths: Rings[]; drains: Pt[][]; water: Pt[][]; sewer: Pt[][]; wall: Pt[][];
   /** x, y and the direction the lamp arm points, in radians. */
   poles: [number, number, number][];

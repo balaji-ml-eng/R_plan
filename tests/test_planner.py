@@ -1,17 +1,18 @@
+import math
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import laspy
 import rasterio
 from rasterio.transform import from_origin
 
-from planner import assistant, files, grading, layout, project, sample, services, surroundings, vastu  # noqa: E402
+from planner import assistant, files, grading, layout, project, sample, services, surroundings, underground, vastu  # noqa: E402
 
 SHAPES = {
     "rectangle 1 acre": [(0, 0), (67, 0), (67, 60.4), (0, 60.4)],
@@ -167,6 +168,29 @@ class CommandTests(unittest.TestCase):
         self.assertGreater(result["facing"]["East"] + result["facing"]["North"], result["facing"]["South"])
         sump = next(u for u in option["services"]["utilities"] if u["kind"] == "sump")
         self.assertGreater(sump["x"] + sump["y"], land.centroid.x + land.centroid.y)
+
+    def test_sewer_falls_by_gravity(self):
+        land = Polygon([(0, 0), (100, 0), (100, 90), (0, 90)])
+        road = LineString(land.exterior.coords[:2])
+        option = layout.design_layouts(land, road, dict(project.DEFAULTS))[0]
+        option["numbered"] = list(enumerate(option["plots"], 1))
+        option["gap"] = project.DEFAULTS["edge_gap"]
+        # Ground rising away from the road by 1 in 100.
+        net = services.design(land, road, option, level=lambda x, y: 100 + y / 100)["underground"]
+        self.assertTrue(net["manholes"])
+        for ax, ay, da, bx, by, db in net["pipes"]:
+            run = math.dist((ax, ay), (bx, by))
+            self.assertLessEqual(run, underground.SPACING + 0.1)
+            fall = (100 + ay / 100 - da) - (100 + by / 100 - db)
+            self.assertGreaterEqual(fall, run / underground.FALL - 0.03)
+            self.assertGreaterEqual(da, underground.COVER - 0.02)
+
+    def test_sewer_reaches_every_road(self):
+        roads = [LineString([(10, 0), (10, 60)]), LineString([(50, 0), (50, 60)])]
+        net = underground.sewer(roads, Point(10, 0), lambda x, y: 100.0)
+        for x in (10, 50):
+            self.assertTrue(any(m["x"] == x and m["y"] == 60 for m in net["manholes"]))
+        self.assertGreater(net["length"], 150)
 
     def test_neighbouring_land(self):
         # Ground rising to the east: rain comes in from that side until our land stands above it.

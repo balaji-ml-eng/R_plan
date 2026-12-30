@@ -76,6 +76,10 @@ Downloads: DXF (UTM metres, one layer per use and service) and GeoJSON.
 .venv\Scripts\python tests/test_planner.py
 ```
 
+## Under the ground
+
+Open **Services** and tick **See sewer, water and drains in 3D**. The ground turns to glass and shows the sewer with each manhole's depth, the water line and the rain drains. The sewer falls 1 in 150 to the treatment plant, at least 1.05 m deep, with a manhole every 30 m or less. Depths are drawn 3 times deeper than real so they can be seen; the figures are real. Manhole depths also go into the DXF. Pipe sizes and loads need an engineer.
+
 ## Vastu
 
 Tick **Plan by Vastu** under Design, or type "vastu on" in the chat. Plots turn towards east and north, the park is gathered in the north-east, and the water sump, overhead tank and transformer are placed by direction. A score out of 100 lists what passes and what does not. Vastu is a traditional preference and consultants differ; levelling, rain drains and sewage still follow the ground.

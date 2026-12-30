@@ -74,7 +74,7 @@ export default function App() {
   const [stage, setStage] = useState(Math.min(STAGES.length - 1, Math.max(0, Number(params.get("stage")) || 0)));
   const [playing, setPlaying] = useState(!params.has("stage"));
   const [stretch, setStretch] = useState(2);
-  const [layers, setLayers] = useState<Layers>({ numbers: true, houses: true, contours: true, cutfill: params.has("cutfill"), dimensions: true, around: true });
+  const [layers, setLayers] = useState<Layers>({ numbers: true, houses: true, contours: true, cutfill: params.has("cutfill"), dimensions: true, around: true, underground: false });
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [heading, setHeading] = useState(-23);
   const scene = useRef<SceneHandle>(null);
@@ -149,6 +149,10 @@ export default function App() {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     change((d) => ({ settings: { ...d.settings, [key]: value }, edits: GROUND.includes(key) ? d.edits : [] }));
   const option = plan?.options[chosen] ?? null;
+  // Looking under the ground needs the finished layout in the 3D view.
+  useEffect(() => {
+    if (layers.underground) { setView("3d"); setPlaying(false); setStage(4); }
+  }, [layers.underground]);
   const earth = plan?.earthwork ?? null;
   const edge = settings.road_edge ?? site?.default_edge ?? 0;
 
@@ -292,6 +296,19 @@ export default function App() {
             : <p className="hint">Add a DTM or LAZ file to level this land.</p>)}
 
           {tab === "services" && option && <>
+            <h2>Under the ground</h2>
+            {toggle("underground", "See sewer, water and drains in 3D")}
+            {option.services.underground && <>
+              <dl>
+                <dt>Sewer pipe</dt><dd>{fmt(option.services.underground.length)} m</dd>
+                <dt>Manholes</dt><dd>{option.services.underground.manholes.length}</dd>
+                <dt>Deepest</dt><dd>{fmt(option.services.underground.max_depth, 2)} m</dd>
+                <dt>Flows to</dt><dd>{option.services.underground.to}</dd>
+              </dl>
+              {option.services.underground.max_depth > 3 && <p className="note">The sewer is more than 3 m deep. Ask your engineer about a pump or a second outfall.</p>}
+              {option.services.underground.across_plots > 0.5 && <p className="note">{fmt(option.services.underground.across_plots, 1)} m of sewer passes under plot land to join two roads. Keep that strip as an easement.</p>}
+              <p className="hint">Pipe falls 1 in 150, at least 1.05 m deep, with a manhole every 30 m or less.</p>
+            </>}
             <h2>Services and quantities</h2>
             <table>
               <tbody>{option.services.schedule.map((r) => (
@@ -338,6 +355,7 @@ export default function App() {
         <button title="Look straight down" onClick={() => scene.current?.top()}><Icon d="M4 4h16v16H4zM4 12h16M12 4v16" /></button>
         <button title="Cut and fill colours" className={layers.cutfill ? "on" : ""} onClick={() => setLayers({ ...layers, cutfill: !layers.cutfill })}><Icon d="M12 3c4 5 6 8 6 11a6 6 0 1 1-12 0c0-3 2-6 6-11Z" /></button>
         {site.around && <button title="Land around you" className={layers.around ? "on" : ""} onClick={() => setLayers({ ...layers, around: !layers.around })}><Icon d="M3 18l5-7 4 5 3-4 6 6ZM16 7a2 2 0 1 0 .1 0" /></button>}
+        <button title="Under the ground" className={layers.underground ? "on" : ""} onClick={() => setLayers({ ...layers, underground: !layers.underground })}><Icon d="M3 7h18M7 7v7h10V7M10 14v4h8" /></button>
         <button title="Houses and trees" className={layers.houses ? "on" : ""} onClick={() => setLayers({ ...layers, houses: !layers.houses })}><Icon d="M4 11 12 4l8 7M6 10v10h12V10" /></button>
       </div>}
 

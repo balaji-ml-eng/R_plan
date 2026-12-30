@@ -16,7 +16,8 @@ NAMES = {"road_width": "Road width", "park_pct": "Park", "amenity_pct": "Amenity
          "edge_gap": "Boundary gap", "slope_pct": "Drain slope", "max_depth": "Deepest cut or fill"}
 UNITS = {"road_width": " m", "park_pct": "%", "amenity_pct": "%", "edge_gap": " m", "slope_pct": "%", "max_depth": " m"}
 LAYERS = {"houses": r"house|building|tree", "numbers": r"number|label", "contours": r"contour",
-          "cutfill": r"cut|fill", "dimensions": r"length|dimension|measure"}
+          "cutfill": r"cut|fill", "dimensions": r"length|dimension|measure",
+          "underground": r"under ?ground|sewer|pipe|manhole"}
 USES = {"park": "park", "amenity": "amenity", "empty": "left empty", "plot": "a plot again"}
 
 
@@ -78,7 +79,7 @@ def ask_model(text: str, context: dict) -> list[dict]:
         '{"type":"set","key":"road_width|park_pct|amenity_pct|edge_gap|slope_pct|max_depth","value":number}; '
         '{"type":"road_side","value":"north|south|east|west"}; '
         '{"type":"plot","no":number,"to":"park|amenity|empty|plot"}; '
-        '{"type":"layer","key":"houses|numbers|contours|cutfill|dimensions","value":true|false}; '
+        '{"type":"layer","key":"houses|numbers|contours|cutfill|dimensions|underground","value":true|false}; '
         '{"type":"undo"}; {"type":"reset"}. '
         "For a question, use no actions and answer from the facts. Never invent numbers. "
         "If the tool cannot do it, say so and use no actions.\nFacts: " + json.dumps(context))

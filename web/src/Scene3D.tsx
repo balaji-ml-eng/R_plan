@@ -7,13 +7,14 @@ import { BAND, CUT_BANDS, FILL_BANDS, frameOf, groundTexture, label, levelTextur
 import { INK } from "./themes";
 import { inside } from "./design";
 import { buildModel } from "./model";
+import { DEEPER, PIPES, underground } from "./underground";
 import { surroundings, treeModels } from "./surroundings";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Earthwork, Option, Plot, Pt, Site } from "./types";
 
 export const STAGES = ["Survey", "Cleared", "Levelled", "Layout", "Built"];
 
-export interface Layers { numbers: boolean; houses: boolean; contours: boolean; cutfill: boolean; dimensions: boolean; around: boolean }
+export interface Layers { numbers: boolean; houses: boolean; contours: boolean; cutfill: boolean; dimensions: boolean; around: boolean; underground: boolean }
 export interface Cursor { x: number; y: number; z: number; plot: Plot | null }
 export interface SceneHandle { zoom(k: number): void; home(): void; top(): void }
 interface Props {
@@ -35,9 +36,12 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
   const fr = frameOf(f);
   const group = new THREE.Group();
   const cx = fr.x + fr.w / 2, cy = fr.y + fr.h / 2;
-  const shownAround = layers.around ? site.around : null;
+  // Under-the-ground view: the surface turns to glass and everything standing on it is put away.
+  const under = layers.underground && option ? option : null;
+  const deepest = under?.services.underground?.max_depth ?? 1.5;
+  const shownAround = layers.around && !under ? site.around : null;
   const nearby = shownAround?.ground.flat().reduce<number>((low, v) => (v === null ? low : Math.min(low, v)), f.low) ?? f.low;
-  const base = Math.min(f.low, nearby) - Math.max(2.5, fr.w * 0.035);
+  const base = Math.min(f.low, nearby) - Math.max(2.5, fr.w * 0.035) - (under ? (deepest + 0.5) * DEEPER : 0);
   const up = (z: number) => (z - base) * stretch;
   const at = (x: number, y: number, z: number) => new THREE.Vector3(x - cx, up(z), cy - y);
 
@@ -155,7 +159,7 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
 
   const notes = new THREE.Group();
   const edgeSize = Math.max(2.4, fr.w / 34);
-  if (layers.dimensions)
+  if (layers.dimensions && !(layers.underground && option))
     for (const [a, b] of site.edges) {
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const x = (a[0] + b[0]) / 2 + ((b[1] - a[1]) / length) * edgeSize * 1.6;
@@ -218,6 +222,11 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     }
   }
   group.add(flow);
+  if (under) {
+    group.add(underground(under, (x, y) => up(sample(f, f.finished, x, y)), DEEPER * stretch, cx, cy, fr.w));
+    const soilWall = walls.material as THREE.MeshLambertMaterial;
+    Object.assign(soilWall, { transparent: true, opacity: 0.16, depthWrite: false });
+  }
 
   const apply = ([clear, flat, shown, rise]: number[]) => {
     const height = (x: number, y: number) => sample(f, f.ground, x, y) * (1 - flat) + sample(f, f.finished, x, y) * flat;
@@ -264,6 +273,10 @@ function build(site: Site, earth: Earthwork | null, option: Option | null, layer
     built.position.y = up(f.low) * (1 - built.scale.y);
     numbers.visible = shown > 0.6;
     for (const s of numbers.children) s.position.y = s.userData.base + rise * (layers.houses ? 6.5 : 0);
+    if (under) {
+      for (const hidden of [survey, soil, cutfill, drawing, standing, built, numbers, flow, before]) if (hidden) hidden.visible = false;
+      fade(plan, 0.42);
+    }
   };
   return { group, apply, terrain: survey, field: f };
 }
@@ -455,7 +468,16 @@ const Scene3D = forwardRef<SceneHandle, Props>(function Scene3D(props, handle) {
   return (
     <>
       <div ref={host} className="gl" />
-      {earth && stage === 2 && (
+      {layers.underground && option && (
+        <div className="legend">
+          <div><b>Under the ground</b></div>
+          {([["Sewer and manholes", PIPES.sewer], ["Water line", PIPES.water], ["Rain drain", PIPES.drain]] as const).map(([name, colour]) => (
+            <div className="pipe" key={name}><i style={{ background: colour }} />{name}</div>
+          ))}
+          <small>Depths are drawn {DEEPER} times deeper than real, so the pipes can be told apart. Figures are real depths.</small>
+        </div>
+      )}
+      {earth && stage === 2 && !layers.underground && (
         <div className="legend">
           {([["Soil added", FILL_BANDS, earth.fill_m3], ["Soil removed", CUT_BANDS, earth.cut_m3]] as const).filter(([, , v]) => v > 0).map(([name, colours, volume]) => (
             <div key={name}>
